@@ -2094,6 +2094,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Agree and continue'**
   String get consentContinue;
+
+  /// No description provided for @storageRestoredNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved data had a problem and was restored from the last backup. Your most recent change may be missing.'**
+  String get storageRestoredNotice;
+
+  /// No description provided for @storageWriteBlockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'There is a problem with your saved data. Changes have been paused to protect your existing data.'**
+  String get storageWriteBlockedNotice;
+
+  /// No description provided for @storageNoticeDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get storageNoticeDismiss;
 }
 
 class _AppLocalizationsDelegate

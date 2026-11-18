@@ -29,7 +29,28 @@ class ContentController extends ChangeNotifier {
        _channelsController = channelsController,
        _parser = parser,
        _queueBuilder = queueBuilder,
-       _playlistFetcher = playlistFetcher;
+       _playlistFetcher = playlistFetcher {
+    _channelsController?.addChannelDeletedListener(_onChannelDeleted);
+  }
+
+  /// Channels whose record was deleted this session. Late results from
+  /// in-flight loads for these ids are discarded instead of re-caching.
+  /// Cache-only: stored rows are never touched here.
+  final Set<String> _deletedChannelIds = {};
+
+  void _onChannelDeleted(String channelId) {
+    _deletedChannelIds.add(channelId);
+    _sourcesByChannel.remove(channelId);
+    _videosByChannel.remove(channelId);
+    _activeCounts.remove(channelId);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _channelsController?.removeChannelDeletedListener(_onChannelDeleted);
+    super.dispose();
+  }
 
   final ContentRepository _contentRepository;
   final ChannelRepository _channelRepository;
@@ -97,6 +118,10 @@ class ContentController extends ChangeNotifier {
       final videos =
           await _contentRepository.getVideos(tupicChannelId: channelId);
       final count = await _contentRepository.countActiveVideos(channelId);
+      if (_deletedChannelIds.contains(channelId)) {
+        // Channel was deleted while this load was in flight.
+        return;
+      }
       _sourcesByChannel[channelId] = sources;
       _videosByChannel[channelId] = videos;
       _activeCounts[channelId] = count;
@@ -115,6 +140,7 @@ class ContentController extends ChangeNotifier {
     for (final id in channelIds) {
       try {
         final count = await _contentRepository.countActiveVideos(id);
+        if (_deletedChannelIds.contains(id)) continue;
         _activeCounts[id] = count;
         await _syncChannelVideoCount(id, count);
       } catch (_) {

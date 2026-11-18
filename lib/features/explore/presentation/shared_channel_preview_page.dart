@@ -165,7 +165,7 @@ class _SharedChannelPreviewPageState extends State<SharedChannelPreviewPage> {
                           Text(
                             '${post.isKids ? l10n.kidsBadge : l10n.generalBadge}'
                             ' · ${_categoryLabel(l10n, post.category)}'
-                            ' · ${l10n.videoCount(post.videoCount)}'
+                            ' · ${l10n.videoCount(post.snapshot.videos.length)}'
                             ' · ${l10n.shareVersionLabel(post.version)}',
                             style: const TextStyle(
                               color: TupicColors.mutedText,

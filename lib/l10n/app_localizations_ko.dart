@@ -1085,4 +1085,15 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get consentContinue => '동의하고 계속';
+
+  @override
+  String get storageRestoredNotice =>
+      '저장 데이터에 문제가 있어 마지막 백업으로 복구했습니다. 가장 최근 변경이 빠졌을 수 있습니다.';
+
+  @override
+  String get storageWriteBlockedNotice =>
+      '저장 데이터에 문제가 발생했습니다. 기존 데이터를 보호하기 위해 변경을 중단했습니다.';
+
+  @override
+  String get storageNoticeDismiss => '확인';
 }

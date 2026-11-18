@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../core/storage/storage_health.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/channels/data/local_channel_repository.dart';
 import '../features/channels/presentation/channels_controller.dart';
@@ -78,11 +79,16 @@ class TupicApp extends StatefulWidget {
 }
 
 class _TupicAppState extends State<TupicApp> {
+  /// Local storage integrity (backup restore / write-blocked notices).
+  late final StorageHealth _storageHealth = StorageHealth();
+
   late final ChannelRepository _channelRepository =
-      widget.channelRepository ?? LocalChannelRepository();
+      widget.channelRepository ??
+          LocalChannelRepository(storageHealth: _storageHealth);
 
   late final ContentRepository _contentRepository =
-      widget.contentRepository ?? LocalContentRepository();
+      widget.contentRepository ??
+          LocalContentRepository(storageHealth: _storageHealth);
 
   late final PlaybackProgressRepository _progressRepository =
       widget.playbackProgressRepository ?? LocalPlaybackProgressRepository();
@@ -184,6 +190,7 @@ class _TupicAppState extends State<TupicApp> {
       _channelShareController.dispose();
     }
     _sharedCatalogFreshness.dispose();
+    _storageHealth.dispose();
     if (_ownsPublicProfileController) {
       _publicProfileController.dispose();
     }
@@ -203,7 +210,9 @@ class _TupicAppState extends State<TupicApp> {
   Widget build(BuildContext context) {
     return LocaleScope(
       controller: widget.localeController,
-      child: AuthScope(
+      child: StorageHealthScope(
+        health: _storageHealth,
+        child: AuthScope(
         controller: _authController,
         child: PublicProfileScope(
           controller: _publicProfileController,
@@ -253,6 +262,7 @@ class _TupicAppState extends State<TupicApp> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

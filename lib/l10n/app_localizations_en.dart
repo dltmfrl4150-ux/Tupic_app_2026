@@ -1128,4 +1128,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get consentContinue => 'Agree and continue';
+
+  @override
+  String get storageRestoredNotice =>
+      'Saved data had a problem and was restored from the last backup. Your most recent change may be missing.';
+
+  @override
+  String get storageWriteBlockedNotice =>
+      'There is a problem with your saved data. Changes have been paused to protect your existing data.';
+
+  @override
+  String get storageNoticeDismiss => 'OK';
 }

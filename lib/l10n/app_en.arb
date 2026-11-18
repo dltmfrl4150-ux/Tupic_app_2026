@@ -493,5 +493,8 @@
   "consentTermsRequired": "[Required] Agree to the Terms of Service",
   "consentPrivacyCollectionRequired": "[Required] Agree to personal information collection & use",
   "privacyPolicyViewAlways": "View Privacy Policy",
-  "consentContinue": "Agree and continue"
+  "consentContinue": "Agree and continue",
+  "storageRestoredNotice": "Saved data had a problem and was restored from the last backup. Your most recent change may be missing.",
+  "storageWriteBlockedNotice": "There is a problem with your saved data. Changes have been paused to protect your existing data.",
+  "storageNoticeDismiss": "OK"
 }

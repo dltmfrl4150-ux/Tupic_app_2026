@@ -60,6 +60,12 @@ class _CreateChannelDialogState extends State<_CreateChannelDialog> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => const PremiumUpsellPage()),
       );
+    } on ChannelStoreCorruptException {
+      if (!mounted) return;
+      setState(() {
+        _errorText = l10n.storageWriteBlockedNotice;
+        _submitting = false;
+      });
     } on InvalidChannelNameException {
       if (!mounted) return;
       setState(() {

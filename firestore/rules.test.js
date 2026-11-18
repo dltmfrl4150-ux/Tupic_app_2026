@@ -11,6 +11,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
+const firebase = require('firebase/compat/app');
 
 const PROJECT_ID = 'tupic-project';
 const RULES = readFileSync(resolve(__dirname, '../firestore.rules'), 'utf8');
@@ -43,7 +44,7 @@ function postPayload(uid, channelId, version, extra = {}) {
     isKids: false,
     videoCount: 1,
     snapshot: snapshot(),
-    createdAt: new Date(),
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(), // as the client does
     status: 'published',
     ...extra,
   };

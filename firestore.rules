@@ -144,6 +144,15 @@ service cloud.firestore {
       return getAfter(shareGroupPath(groupId));
     }
 
+    // The post's version must be the one this same request bumps the group to:
+    // group absent before → v1; otherwise the pre-request latestVersion + 1.
+    // Blocks extra posts reusing an already-published version without a bump.
+    function shareVersionBumpedInThisRequest(groupId, version) {
+      return exists(shareGroupPath(groupId))
+        ? get(shareGroupPath(groupId)).data.latestVersion == version - 1
+        : version == 1;
+    }
+
     function sharePostCreateShape() {
       return sharePostKeysCreateOk()
         && request.resource.data.ownerUid == request.auth.uid
@@ -160,8 +169,14 @@ service cloud.firestore {
         && request.resource.data.isKids is bool
         && request.resource.data.videoCount is int
         && request.resource.data.createdAt is timestamp
+        // Client writes serverTimestamp(); blocks forged dates that would pin
+        // a post to the top of "latest" ordering.
+        && request.resource.data.createdAt == request.time
         && request.resource.data.status == 'published'
         && shareSnapshotOk()
+        // Kids flag shown in explore must match the shared snapshot.
+        && request.resource.data.isKids
+          == request.resource.data.snapshot.isKidsChannel
         && (!('description' in request.resource.data)
           || (request.resource.data.description is string
             && request.resource.data.description.size() <= 500));
@@ -197,7 +212,11 @@ service cloud.firestore {
         && shareGroupAfter(request.resource.data.groupId).data.ownerUid
           == request.auth.uid
         && shareGroupAfter(request.resource.data.groupId).data.latestVersion
-          == request.resource.data.version;
+          == request.resource.data.version
+        && shareVersionBumpedInThisRequest(
+          request.resource.data.groupId,
+          request.resource.data.version
+        );
 
       // Cancel only: published -> cancelled. Snapshot immutable.
       allow update: if isSignedIn()

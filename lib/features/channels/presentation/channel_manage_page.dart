@@ -81,7 +81,18 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
 
     if (confirmed != true || !mounted) return;
 
-    await ChannelsScope.of(context).deleteChannel(channel.id);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ChannelsScope.of(context).deleteChannel(channel.id);
+    } on ChannelStoreCorruptException {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.storageWriteBlockedNotice)),
+      );
+      return;
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.errorTitle)));
+      return;
+    }
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
   }

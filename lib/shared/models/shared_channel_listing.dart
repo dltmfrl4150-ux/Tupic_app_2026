@@ -64,7 +64,8 @@ class SharedChannelListing {
       ownerNickname: ownerNickname,
       category: post.category,
       publishedAt: post.createdAt,
-      videoCount: post.videoCount,
+      // Playable (validated) videos, not the stored, untrusted count.
+      videoCount: post.snapshot.videos.length,
       version: post.version,
       isKids: post.isKids,
       description: post.description,

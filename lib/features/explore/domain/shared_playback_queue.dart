@@ -1,4 +1,5 @@
 import '../../../core/utils/playback_queue_builder.dart';
+import '../../../core/utils/youtube_media.dart';
 import '../../../shared/models/channel_video.dart';
 import '../../../shared/models/content_enums.dart';
 import '../../../shared/models/play_order.dart';
@@ -99,6 +100,8 @@ abstract final class SharedPlaybackQueue {
     String sessionChannelId,
   ) {
     final id = video.youtubeVideoId.trim();
+    // Clamp so a forged order can never overflow DateTime.
+    final order = clampUntrustedOrder(video.manualOrder);
     final title = video.title.trim().isEmpty
         ? ChannelVideo.provisionalTitle(id)
         : video.title.trim();
@@ -109,12 +112,13 @@ abstract final class SharedPlaybackQueue {
       title: title,
       originalTitle: video.originalTitle ?? title,
       customTitle: video.customTitle,
-      thumbnailUrl: video.thumbnailUrl ?? ChannelVideo.defaultThumbnailUrl(id),
+      // Always the official URL for this id; snapshot URLs are untrusted.
+      thumbnailUrl: youtubeThumbnailUrlFor(id),
       durationSeconds: video.durationSeconds,
       metadataStatus: MetadataStatus.resolved,
       // Snapshot has no addedAt; preserve published order via manualOrder.
-      addedAt: DateTime.fromMillisecondsSinceEpoch(video.manualOrder),
-      manualOrder: video.manualOrder,
+      addedAt: DateTime.fromMillisecondsSinceEpoch(order),
+      manualOrder: order,
       isExcluded: false,
     );
   }

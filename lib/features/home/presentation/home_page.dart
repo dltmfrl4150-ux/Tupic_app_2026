@@ -13,6 +13,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../channels/presentation/channel_detail_page.dart';
 import '../../channels/presentation/channels_controller.dart';
 import '../../channels/presentation/create_channel_dialog.dart';
+import '../../../core/widgets/storage_health_banner.dart';
 import '../../explore/presentation/channel_explore_page.dart';
 import '../../player/presentation/player_launcher.dart';
 import '../../settings/presentation/settings_page.dart';
@@ -257,6 +258,7 @@ class _HomeScrollBody extends StatelessWidget {
               ),
             ),
           ),
+        SliverToBoxAdapter(child: feed(const StorageHealthBanner())),
         if (showAudiencePicker)
           SliverToBoxAdapter(
             child: feed(

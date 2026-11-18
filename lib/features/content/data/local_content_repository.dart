@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/plan_limits.dart';
+import '../../../core/storage/recoverable_json_list.dart';
+import '../../../core/storage/storage_health.dart';
+import '../../../core/utils/serial_task_queue.dart';
 import '../../../shared/models/channel_video.dart';
 import '../../../shared/models/content_enums.dart';
 import '../../../shared/models/content_source.dart';
@@ -20,10 +23,13 @@ class LocalContentRepository implements ContentRepository {
     SharedPreferences? prefs,
     this.maxVideosPerChannel = PlanLimits.freeMaxVideosPerChannel,
     Random? random,
+    StorageHealth? storageHealth,
   }) : _prefsOverride = prefs,
-       _random = random ?? Random();
+       _random = random ?? Random(),
+       _storageHealth = storageHealth;
 
   final SharedPreferences? _prefsOverride;
+  final StorageHealth? _storageHealth;
   final int maxVideosPerChannel;
   final Random _random;
 
@@ -31,9 +37,25 @@ class LocalContentRepository implements ContentRepository {
   bool get isPremium => PlanLimits.isPremium;
   SharedPreferences? _cachedPrefs;
 
+  /// Serializes every repository operation so concurrent calls cannot lose
+  /// updates or bypass duplicate / limit checks.
+  final SerialTaskQueue _queue = SerialTaskQueue();
+
   /// When true, last load failed and empty data must not overwrite storage.
   bool _sourcesCorrupt = false;
   bool _videosCorrupt = false;
+
+  /// Raw entries that failed to parse on the last load; written back as-is
+  /// so a save never silently drops them.
+  List<Object?> _unparsedSources = const [];
+  List<Object?> _unparsedVideos = const [];
+
+  final Set<String> _recoveredFromBackupKeys = {};
+
+  /// Storage keys restored from their backup during this session.
+  /// Lets UI surface a "restored from backup" notice later.
+  Set<String> get recoveredFromBackupKeys =>
+      Set.unmodifiable(_recoveredFromBackupKeys);
 
   Future<SharedPreferences> _prefs() async {
     return _cachedPrefs ??=
@@ -41,27 +63,30 @@ class LocalContentRepository implements ContentRepository {
   }
 
   @override
-  Future<List<ContentSource>> getSources({String? tupicChannelId}) async {
-    final all = await _loadSources();
-    if (tupicChannelId == null) return all;
-    return all.where((s) => s.tupicChannelId == tupicChannelId).toList();
-  }
+  Future<List<ContentSource>> getSources({String? tupicChannelId}) =>
+      _queue.run(() async {
+        final all = await _loadSources();
+        if (tupicChannelId == null) return all;
+        return all.where((s) => s.tupicChannelId == tupicChannelId).toList();
+      });
 
   @override
-  Future<List<ChannelVideo>> getVideos({String? tupicChannelId}) async {
-    final all = await _loadVideos();
-    final filtered = tupicChannelId == null
-        ? all
-        : all.where((v) => v.tupicChannelId == tupicChannelId).toList();
-    filtered.sort((a, b) => a.manualOrder.compareTo(b.manualOrder));
-    return filtered;
-  }
+  Future<List<ChannelVideo>> getVideos({String? tupicChannelId}) =>
+      _queue.run(() async {
+        final all = await _loadVideos();
+        // Always copy: loaders may return an unmodifiable const list.
+        final filtered = tupicChannelId == null
+            ? [...all]
+            : all.where((v) => v.tupicChannelId == tupicChannelId).toList();
+        filtered.sort((a, b) => a.manualOrder.compareTo(b.manualOrder));
+        return filtered;
+      });
 
   @override
-  Future<int> countActiveVideos(String tupicChannelId) async {
+  Future<int> countActiveVideos(String tupicChannelId) => _queue.run(() async {
     final videos = await getVideos(tupicChannelId: tupicChannelId);
     return videos.where((v) => !v.isExcluded).length;
-  }
+  });
 
   @override
   Future<ContentSource> addVideoSource({
@@ -72,10 +97,11 @@ class LocalContentRepository implements ContentRepository {
     String? originalTitle,
     String? customTitle,
     String? thumbnailUrl,
-  }) async {
+  }) => _queue.run(() async {
     final videos = await _loadVideos();
-    final channelVideos =
-        videos.where((v) => v.tupicChannelId == tupicChannelId).toList();
+    final channelVideos = videos
+        .where((v) => v.tupicChannelId == tupicChannelId)
+        .toList();
     final existing = channelVideos
         .where((v) => v.youtubeVideoId == youtubeVideoId)
         .toList();
@@ -112,8 +138,8 @@ class LocalContentRepository implements ContentRepository {
     final display = draft.displayTitle.isNotEmpty
         ? draft.displayTitle
         : (displayName.trim().isEmpty
-            ? ChannelVideo.provisionalTitle(youtubeVideoId)
-            : displayName.trim());
+              ? ChannelVideo.provisionalTitle(youtubeVideoId)
+              : displayName.trim());
 
     final source = ContentSource(
       id: sourceId,
@@ -154,14 +180,14 @@ class LocalContentRepository implements ContentRepository {
     await _saveSources([...sources, source]);
     await _saveVideos([...videos, video]);
     return source;
-  }
+  });
 
   @override
   Future<ChannelVideo> updateVideoCustomTitle({
     required String tupicChannelId,
     required String youtubeVideoId,
     String? customTitle,
-  }) async {
+  }) => _queue.run(() async {
     final videos = await _loadVideos();
     final index = videos.indexWhere(
       (v) =>
@@ -179,7 +205,7 @@ class LocalContentRepository implements ContentRepository {
     next[index] = updated;
     await _saveVideos(next);
     return updated;
-  }
+  });
 
   String? _cleanTitle(String? value) {
     if (value == null) return null;
@@ -193,7 +219,7 @@ class LocalContentRepository implements ContentRepository {
     required String originalUrl,
     required String youtubePlaylistId,
     required String displayName,
-  }) async {
+  }) => _queue.run(() async {
     final now = DateTime.now();
     final source = ContentSource(
       id: 'src_${now.microsecondsSinceEpoch}_${_random.nextInt(9999)}',
@@ -211,7 +237,7 @@ class LocalContentRepository implements ContentRepository {
     final sources = await _loadSources();
     await _saveSources([...sources, source]);
     return source;
-  }
+  });
 
   @override
   Future<ContentSource> addCreatorSource({
@@ -226,7 +252,7 @@ class LocalContentRepository implements ContentRepository {
     CreatorImportMode importMode = CreatorImportMode.recent30,
     CreatorSortOrder sortOrder = CreatorSortOrder.newest,
     bool autoSyncEnabled = false,
-  }) async {
+  }) => _queue.run(() async {
     if (autoSyncEnabled && !isPremium) {
       throw const AutoSyncNotAllowedException();
     }
@@ -274,7 +300,7 @@ class LocalContentRepository implements ContentRepository {
     final sources = await _loadSources();
     await _saveSources([...sources, source]);
     return source;
-  }
+  });
 
   @override
   Future<ContentSource> updateCreatorOptions({
@@ -282,7 +308,7 @@ class LocalContentRepository implements ContentRepository {
     CreatorImportMode? importMode,
     CreatorSortOrder? sortOrder,
     bool? autoSyncEnabled,
-  }) async {
+  }) => _queue.run(() async {
     final sources = await _loadSources();
     final index = sources.indexWhere((s) => s.id == sourceId);
     if (index < 0) throw ContentSourceNotFoundException(sourceId);
@@ -306,13 +332,13 @@ class LocalContentRepository implements ContentRepository {
     next[index] = updated;
     await _saveSources(next);
     return updated;
-  }
+  });
 
   @override
   Future<void> reorderVideos({
     required String tupicChannelId,
     required List<String> youtubeVideoIdsInOrder,
-  }) async {
+  }) => _queue.run(() async {
     final videos = await _loadVideos();
     final next = <ChannelVideo>[];
     for (final video in videos) {
@@ -321,17 +347,19 @@ class LocalContentRepository implements ContentRepository {
         continue;
       }
       final order = youtubeVideoIdsInOrder.indexOf(video.youtubeVideoId);
-      next.add(video.copyWith(manualOrder: order < 0 ? video.manualOrder : order));
+      next.add(
+        video.copyWith(manualOrder: order < 0 ? video.manualOrder : order),
+      );
     }
     await _saveVideos(next);
-  }
+  });
 
   @override
   Future<ChannelVideo> setVideoExcluded({
     required String tupicChannelId,
     required String youtubeVideoId,
     required bool excluded,
-  }) async {
+  }) => _queue.run(() async {
     final videos = await _loadVideos();
     final index = videos.indexWhere(
       (v) =>
@@ -346,13 +374,13 @@ class LocalContentRepository implements ContentRepository {
     next[index] = updated;
     await _saveVideos(next);
     return updated;
-  }
+  });
 
   @override
   Future<void> deleteVideo({
     required String tupicChannelId,
     required String youtubeVideoId,
-  }) async {
+  }) => _queue.run(() async {
     final videos = await _loadVideos();
     final target = videos.where(
       (v) =>
@@ -379,55 +407,59 @@ class LocalContentRepository implements ContentRepository {
       return false;
     }).toList();
     await _saveSources(nextSources);
-  }
+  });
 
   @override
-  Future<SourceDeleteImpact> deleteSource(String sourceId) async {
-    final sources = await _loadSources();
-    final index = sources.indexWhere((s) => s.id == sourceId);
-    if (index < 0) throw ContentSourceNotFoundException(sourceId);
-    final source = sources[index];
+  Future<SourceDeleteImpact> deleteSource(String sourceId) =>
+      _queue.run(() async {
+        final sources = await _loadSources();
+        final index = sources.indexWhere((s) => s.id == sourceId);
+        if (index < 0) throw ContentSourceNotFoundException(sourceId);
+        final source = sources[index];
 
-    final videos = await _loadVideos();
-    var removed = 0;
-    var retained = 0;
-    final nextVideos = <ChannelVideo>[];
-    for (final video in videos) {
-      if (!video.sourceIds.contains(sourceId)) {
-        nextVideos.add(video);
-        continue;
-      }
-      final remaining = video.sourceIds.where((id) => id != sourceId).toList();
-      if (remaining.isEmpty) {
-        removed++;
-        // drop video
-      } else {
-        retained++;
-        nextVideos.add(video.copyWith(sourceIds: remaining));
-      }
-    }
+        final videos = await _loadVideos();
+        var removed = 0;
+        var retained = 0;
+        final nextVideos = <ChannelVideo>[];
+        for (final video in videos) {
+          if (!video.sourceIds.contains(sourceId)) {
+            nextVideos.add(video);
+            continue;
+          }
+          final remaining = video.sourceIds
+              .where((id) => id != sourceId)
+              .toList();
+          if (remaining.isEmpty) {
+            removed++;
+            // drop video
+          } else {
+            retained++;
+            nextVideos.add(video.copyWith(sourceIds: remaining));
+          }
+        }
 
-    final nextSources = [...sources]..removeAt(index);
-    await _saveSources(nextSources);
-    await _saveVideos(nextVideos);
-    return SourceDeleteImpact(
-      source: source,
-      removedVideoCount: removed,
-      retainedVideoCount: retained,
-    );
-  }
+        final nextSources = [...sources]..removeAt(index);
+        await _saveSources(nextSources);
+        await _saveVideos(nextVideos);
+        return SourceDeleteImpact(
+          source: source,
+          removedVideoCount: removed,
+          retainedVideoCount: retained,
+        );
+      });
 
   @override
-  Future<void> deleteAllForChannel(String tupicChannelId) async {
-    final sources = await _loadSources();
-    final videos = await _loadVideos();
-    await _saveSources(
-      sources.where((s) => s.tupicChannelId != tupicChannelId).toList(),
-    );
-    await _saveVideos(
-      videos.where((v) => v.tupicChannelId != tupicChannelId).toList(),
-    );
-  }
+  Future<void> deleteAllForChannel(String tupicChannelId) =>
+      _queue.run(() async {
+        final sources = await _loadSources();
+        final videos = await _loadVideos();
+        await _saveSources(
+          sources.where((s) => s.tupicChannelId != tupicChannelId).toList(),
+        );
+        await _saveVideos(
+          videos.where((v) => v.tupicChannelId != tupicChannelId).toList(),
+        );
+      });
 
   @override
   Future<ContentSource> updateSourceImportState({
@@ -437,7 +469,7 @@ class LocalContentRepository implements ContentRepository {
     int? fetchedVideoCount,
     String? lastErrorMessage,
     bool clearLastError = false,
-  }) async {
+  }) => _queue.run(() async {
     final sources = await _loadSources();
     final index = sources.indexWhere((s) => s.id == sourceId);
     if (index < 0) throw ContentSourceNotFoundException(sourceId);
@@ -453,7 +485,7 @@ class LocalContentRepository implements ContentRepository {
     next[index] = updated;
     await _saveSources(next);
     return updated;
-  }
+  });
 
   @override
   Future<PlaylistImportReport> importPlaylistVideos({
@@ -468,7 +500,7 @@ class LocalContentRepository implements ContentRepository {
     int excludedAgeRestricted = 0,
     int excludedVerificationFailed = 0,
     Set<String> unplayableVideoIds = const {},
-  }) async {
+  }) => _queue.run(() async {
     final sources = await _loadSources();
     final sourceIndex = sources.indexWhere((s) => s.id == sourceId);
     if (sourceIndex < 0) throw ContentSourceNotFoundException(sourceId);
@@ -487,7 +519,8 @@ class LocalContentRepository implements ContentRepository {
     // free 100 limit is recalculated against playable videos only.
     for (final video in videos) {
       final linkedHere = video.sourceIds.contains(sourceId);
-      final shouldPrune = linkedHere &&
+      final shouldPrune =
+          linkedHere &&
           (unplayableVideoIds.contains(video.youtubeVideoId) ||
               isPlaceholderVideoTitle(video.title));
       if (!shouldPrune) {
@@ -495,8 +528,9 @@ class LocalContentRepository implements ContentRepository {
         continue;
       }
       prunedUnplayableCount++;
-      final remaining =
-          video.sourceIds.where((id) => id != sourceId).toList(growable: false);
+      final remaining = video.sourceIds
+          .where((id) => id != sourceId)
+          .toList(growable: false);
       if (remaining.isEmpty) {
         // Orphaned — drop from store. Other sources keep their own videos.
         continue;
@@ -524,7 +558,8 @@ class LocalContentRepository implements ContentRepository {
     var omittedByLimit = 0;
 
     // Preserve playlist order among newly accepted items.
-    final ordered = [...items]..sort((a, b) => a.position.compareTo(b.position));
+    final ordered = [...items]
+      ..sort((a, b) => a.position.compareTo(b.position));
 
     for (final item in ordered) {
       if (isPlaceholderVideoTitle(item.title) ||
@@ -631,60 +666,66 @@ class LocalContentRepository implements ContentRepository {
       excludedVerificationFailed: excludedVerificationFailed,
       prunedUnplayableCount: prunedUnplayableCount,
     );
-  }
+  });
 
   Future<List<ContentSource>> _loadSources() async {
     final prefs = await _prefs();
-    final raw = prefs.getString(sourcesKey);
-    if (raw == null || raw.isEmpty) {
-      _sourcesCorrupt = false;
-      return const [];
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) {
-        _sourcesCorrupt = true;
-        return const [];
-      }
-      final items = <ContentSource>[];
-      for (final item in decoded) {
-        final map = _asStringKeyedMap(item);
-        final source = ContentSource.fromJson(map);
-        if (source != null) items.add(source);
-      }
-      _sourcesCorrupt = false;
-      return items;
-    } catch (_) {
+    final result = await readJsonListWithRecovery(
+      prefs,
+      key: sourcesKey,
+      backupKey: sourcesBackupKey,
+      logTag: 'LocalContentRepository',
+    );
+    _noteReadResult(sourcesKey, result);
+    final decoded = result.items;
+    if (decoded == null) {
       _sourcesCorrupt = true;
+      _unparsedSources = const [];
       return const [];
     }
+    final items = <ContentSource>[];
+    final unparsed = <Object?>[];
+    for (final item in decoded) {
+      final source = ContentSource.fromJson(_asStringKeyedMap(item));
+      if (source != null) {
+        items.add(source);
+      } else {
+        unparsed.add(item);
+      }
+    }
+    _sourcesCorrupt = false;
+    _unparsedSources = List.unmodifiable(unparsed);
+    return items;
   }
 
   Future<List<ChannelVideo>> _loadVideos() async {
     final prefs = await _prefs();
-    final raw = prefs.getString(videosKey);
-    if (raw == null || raw.isEmpty) {
-      _videosCorrupt = false;
-      return const [];
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) {
-        _videosCorrupt = true;
-        return const [];
-      }
-      final items = <ChannelVideo>[];
-      for (final item in decoded) {
-        final map = _asStringKeyedMap(item);
-        final video = ChannelVideo.fromJson(map);
-        if (video != null) items.add(video);
-      }
-      _videosCorrupt = false;
-      return items;
-    } catch (_) {
+    final result = await readJsonListWithRecovery(
+      prefs,
+      key: videosKey,
+      backupKey: videosBackupKey,
+      logTag: 'LocalContentRepository',
+    );
+    _noteReadResult(videosKey, result);
+    final decoded = result.items;
+    if (decoded == null) {
       _videosCorrupt = true;
+      _unparsedVideos = const [];
       return const [];
     }
+    final items = <ChannelVideo>[];
+    final unparsed = <Object?>[];
+    for (final item in decoded) {
+      final video = ChannelVideo.fromJson(_asStringKeyedMap(item));
+      if (video != null) {
+        items.add(video);
+      } else {
+        unparsed.add(item);
+      }
+    }
+    _videosCorrupt = false;
+    _unparsedVideos = List.unmodifiable(unparsed);
+    return items;
   }
 
   Future<void> _saveSources(List<ContentSource> sources) async {
@@ -692,12 +733,16 @@ class LocalContentRepository implements ContentRepository {
       throw StateError('Refusing to overwrite corrupt sources store');
     }
     final prefs = await _prefs();
-    final payload = jsonEncode(sources.map((s) => s.toJson()).toList());
-    final previous = prefs.getString(sourcesKey);
-    if (previous != null) {
-      await prefs.setString(sourcesBackupKey, previous);
-    }
-    await prefs.setString(sourcesKey, payload);
+    final payload = jsonEncode([
+      ...sources.map((s) => s.toJson()),
+      ..._unparsedSources,
+    ]);
+    await writeJsonListWithBackup(
+      prefs,
+      key: sourcesKey,
+      backupKey: sourcesBackupKey,
+      payload: payload,
+    );
   }
 
   Future<void> _saveVideos(List<ChannelVideo> videos) async {
@@ -705,12 +750,27 @@ class LocalContentRepository implements ContentRepository {
       throw StateError('Refusing to overwrite corrupt videos store');
     }
     final prefs = await _prefs();
-    final payload = jsonEncode(videos.map((v) => v.toJson()).toList());
-    final previous = prefs.getString(videosKey);
-    if (previous != null) {
-      await prefs.setString(videosBackupKey, previous);
+    final payload = jsonEncode([
+      ...videos.map((v) => v.toJson()),
+      ..._unparsedVideos,
+    ]);
+    await writeJsonListWithBackup(
+      prefs,
+      key: videosKey,
+      backupKey: videosBackupKey,
+      payload: payload,
+    );
+  }
+
+  void _noteReadResult(String key, JsonListReadResult result) {
+    if (result.restoredFromBackup) {
+      _recoveredFromBackupKeys.add(key);
+      _storageHealth?.reportRestored(key);
+    } else if (result.isCorrupt) {
+      _storageHealth?.reportBlocked(key);
+    } else {
+      _storageHealth?.reportHealthy(key);
     }
-    await prefs.setString(videosKey, payload);
   }
 
   Map<String, dynamic>? _asStringKeyedMap(dynamic item) {

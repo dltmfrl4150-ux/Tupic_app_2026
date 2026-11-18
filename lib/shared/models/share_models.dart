@@ -1,3 +1,4 @@
+import '../../core/utils/youtube_media.dart';
 import 'shared_channel_category.dart';
 
 enum SharePostStatus {
@@ -110,13 +111,18 @@ class ShareSnapshot {
     if (name is! String || playOrder is! String || videosRaw is! List) {
       return null;
     }
+    // Untrusted input: drop malformed entries individually; never throw.
     final videos = <ShareSnapshotVideo>[];
     for (final item in videosRaw) {
       if (item is! Map) continue;
-      final video = ShareSnapshotVideo.fromMap(
-        Map<String, dynamic>.from(item),
-      );
-      if (video != null) videos.add(video);
+      try {
+        final video = ShareSnapshotVideo.fromMap(
+          Map<String, dynamic>.from(item),
+        );
+        if (video != null) videos.add(video);
+      } catch (_) {
+        // Skip entries with unexpected key/value types.
+      }
     }
     return ShareSnapshot(
       channelName: name,
@@ -160,11 +166,18 @@ class ShareSnapshotVideo {
     };
   }
 
+  /// Parses one untrusted snapshot entry (e.g. from Firestore).
+  ///
+  /// * `youtubeVideoId` must match `^[A-Za-z0-9_-]{11}$`, else null.
+  /// * `thumbnailUrl` from input is never used: it is rebuilt from the
+  ///   validated id, so no request can go to a non-YouTube host.
+  /// * `manualOrder` is clamped to a safe non-negative range.
   static ShareSnapshotVideo? fromMap(Map<String, dynamic>? data) {
     if (data == null) return null;
     final id = data['youtubeVideoId'];
     final title = data['title'];
-    if (id is! String || title is! String) return null;
+    if (!isValidYoutubeVideoId(id) || title is! String) return null;
+    id as String;
     return ShareSnapshotVideo(
       youtubeVideoId: id,
       title: title,
@@ -172,12 +185,11 @@ class ShareSnapshotVideo {
           data['originalTitle'] is String ? data['originalTitle'] as String : null,
       customTitle:
           data['customTitle'] is String ? data['customTitle'] as String : null,
-      thumbnailUrl:
-          data['thumbnailUrl'] is String ? data['thumbnailUrl'] as String : null,
+      thumbnailUrl: youtubeThumbnailUrlFor(id),
       durationSeconds: data['durationSeconds'] is int
           ? data['durationSeconds'] as int
           : null,
-      manualOrder: data['manualOrder'] is int ? data['manualOrder'] as int : 0,
+      manualOrder: clampUntrustedOrder(data['manualOrder']),
     );
   }
 }

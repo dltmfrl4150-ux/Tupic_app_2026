@@ -52,6 +52,15 @@ class ChannelNotFoundException implements Exception {
   String toString() => 'ChannelNotFoundException($id)';
 }
 
+/// The stored channel payload could not be decoded. Writes are refused so the
+/// original bytes are never replaced by an empty or partial list.
+class ChannelStoreCorruptException implements Exception {
+  const ChannelStoreCorruptException();
+
+  @override
+  String toString() => 'ChannelStoreCorruptException';
+}
+
 class InvalidChannelNameException implements Exception {
   const InvalidChannelNameException();
 
