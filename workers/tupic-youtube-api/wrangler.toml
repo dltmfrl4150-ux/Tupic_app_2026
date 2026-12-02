@@ -1,0 +1,36 @@
+# TUPICK YouTube API Worker — local/dev config.
+# Replace placeholder IDs after creating real D1/KV resources (do not commit secrets).
+name = "tupic-youtube-api"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Workers Free: keep CPU work small; network wait does not count toward CPU ms.
+[vars]
+FIREBASE_PROJECT_ID = "tupic-project"
+# Billing month boundary for entitlements (explicit).
+USAGE_TIMEZONE = "Asia/Seoul"
+# YouTube Data API daily quota resets at midnight Pacific Time.
+YOUTUBE_QUOTA_TIMEZONE = "America/Los_Angeles"
+YOUTUBE_DAILY_SOFT_LIMIT = "8000"
+# First-ship safety cap (plan max may be higher; this clamps for early prod).
+FIRST_SHIP_MAX_VIDEOS = "50"
+PLAYLIST_CACHE_TTL_SECONDS = "21600"
+ALLOWED_WEB_ORIGINS = "https://tupic-project.web.app,https://tupic-project.firebaseapp.com,http://localhost:*,http://127.0.0.1:*"
+RATE_LIMIT_PER_MINUTE = "30"
+
+# Secret (set via `wrangler secret put YOUTUBE_API_KEY` — never commit):
+# YOUTUBE_API_KEY
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tupic-youtube-api"
+# Created on account 870e7e89669a64837c681e48cc53e043 (Free / APAC)
+database_id = "35770ac5-62d9-4b55-92e6-efb3f0331349"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "CACHE"
+# Namespace title: tupic-youtube-api-CACHE (+ _preview)
+id = "34ab2e66654343319b09e72a486db379"
+preview_id = "bc5484cc98384de3a8ebcaac9bfd59c8"

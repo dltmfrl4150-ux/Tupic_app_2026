@@ -33,14 +33,18 @@ Legend: **완료** / **Mock** / **미구현** / **검증 필요**
 | Per-channel resume progress | 완료 | `tupic_playback_progress_v1` |
 | Auto sync toggle | Mock | Premium-locked, not scheduled |
 | Recommended / Explore | Mock | Demo only; not auto-added |
-| YouTube Data API (playlist fetch) | 완료(로컬) | Loopback Node proxy + pendingFetch import |
-| Creator upload fetch | 미구현 | Still stub / pendingFetch |
+| YouTube Data API (playlist fetch) | 완료(운영) | Cloudflare Worker + Firebase Bearer; Hosting/release 연동 |
+| Local Node YouTube proxy | 완료(개발) | `server/` debug-only; creator resolve/validate 유지 |
+| Cloudflare Workers playlist API | 완료 | Free tier D1/KV; entitlements + idempotency + max 50 |
+| Creator upload fetch | 미구현 | Worker 미지원; Hosting에서는 미지원 안내 |
 | Terms of Service / Privacy Policy | 완료 | STEP 5B: KO drafts + settings links; TODO business fields |
 | Consent UI + local records | 완료 | `ConsentPanel` / `ConsentFlow` for STEP 5C; no forced popup |
 | Firebase Auth + Google sign-in (Android) | 완료 | STEP 5C-2: `tupic-project`, no Firestore/Functions |
 | Firebase Auth + Google sign-in (Web) | 완료 | STEP 6W: `signInWithPopup`; same project |
-| Firebase | Auth only | Spark; no cloud channel sync |
-| Premium billing | 미구현 | Upsell only |
+| Firebase | Auth + Hosting | Spark 유지; no Blaze; channel data stays local |
+| Firebase Hosting (web release) | 완료 | `https://tupic-project.web.app` → Worker API |
+| Monthly playlist import entitlements | 완료 | FREE 월 2회(서버 권위); PREMIUM/PRO 결제 미연결 |
+| Premium billing | 미구현 | Upsell only; plan not client-mutable |
 | Developer Premium test (debug) | 완료 | STEP 5D-3: UID allow-list via dart-define; release off |
 | Share import / ads / AI classify | 미구현 | — |
 
@@ -51,3 +55,12 @@ Legend: **완료** / **Mock** / **미구현** / **검증 필요**
 - Web: IFrame playback supported; forced orientation not available — landscape layout + hint
 - Titles remain provisional until STEP 4 metadata API
 - Playlist/creator sources still contribute no videos until API fetch
+
+## Workers backend (2026-12-02)
+
+- Worker: `https://tupic-youtube-api.dltmfrl4150.workers.dev` (Cloudflare Workers Free)
+- Auth: Firebase ID Token (`tupic-project`); no YouTube API key in Flutter
+- Limits: first-ship max 50 videos/import; FREE 2 playlist imports/month (Asia/Seoul)
+- Flutter: `DevApiConfig` debug→local Node, release→Worker; Idempotency-Key on preview
+- Tests: Flutter **277** passed; Worker vitest **26** passed; browser E2E still pending
+- Next: creator sync / PREMIUM·PRO billing / auto-update — not started

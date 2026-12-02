@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local wrangler dev (gitignored). Never commit real keys.
+YOUTUBE_API_KEY=replace-me

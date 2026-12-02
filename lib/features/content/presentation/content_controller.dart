@@ -7,6 +7,7 @@ import '../../../core/utils/youtube_url_parser.dart';
 import '../../../shared/models/channel_video.dart';
 import '../../../shared/models/content_enums.dart';
 import '../../../shared/models/content_source.dart';
+import '../../../shared/models/entitlements_models.dart';
 import '../../../shared/models/play_order.dart';
 import '../../../shared/models/playlist_fetch_models.dart';
 import '../../../shared/models/youtube_url_parse_result.dart';
@@ -14,6 +15,7 @@ import '../../channels/presentation/channels_controller.dart';
 import '../../../shared/repositories/channel_repository.dart';
 import '../../../shared/repositories/content_repository.dart';
 import '../data/http_youtube_playlist_provider.dart';
+import '../data/local_youtube_api_client.dart';
 import '../data/playlist_video_fetcher.dart';
 
 class ContentController extends ChangeNotifier {
@@ -75,6 +77,9 @@ class ContentController extends ChangeNotifier {
   final Map<String, List<ChannelVideo>> _videosByChannel = {};
   final Map<String, int> _activeCounts = {};
   final Set<String> _fetchingSourceIds = {};
+  /// Idempotency keys for in-flight / retryable Worker playlist fetches.
+  final Map<String, String> _idempotencyKeysByJob = {};
+  EntitlementsSnapshot? _entitlements;
   bool _loading = false;
   String? _errorMessage;
   bool _dataError = false;
@@ -83,6 +88,34 @@ class ContentController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get dataError => _dataError;
   bool isFetchingSource(String sourceId) => _fetchingSourceIds.contains(sourceId);
+
+  /// Latest server entitlements (null until loaded; Worker release only).
+  EntitlementsSnapshot? get entitlements => _entitlements;
+
+  /// Loads plan/usage from Worker. No-op when not using the remote Worker.
+  Future<EntitlementsSnapshot?> refreshEntitlements() async {
+    if (!DevApiConfig.usesRemoteWorker) return _entitlements;
+    final snap = await playlistFetcher.fetchEntitlements();
+    _entitlements = snap;
+    notifyListeners();
+    return snap;
+  }
+
+  String _jobKeyForPlaylist(String playlistId) => 'playlist:$playlistId';
+
+  String idempotencyKeyForJob(String jobKey, {bool renew = false}) {
+    if (!renew) {
+      final existing = _idempotencyKeysByJob[jobKey];
+      if (existing != null && existing.isNotEmpty) return existing;
+    }
+    final key = LocalYoutubeApiClient.newIdempotencyKey();
+    _idempotencyKeysByJob[jobKey] = key;
+    return key;
+  }
+
+  void clearIdempotencyKey(String jobKey) {
+    _idempotencyKeysByJob.remove(jobKey);
+  }
 
   List<ContentSource> sourcesFor(String channelId) =>
       _sourcesByChannel[channelId] ?? const [];
@@ -161,8 +194,9 @@ class ContentController extends ChangeNotifier {
     final ContentSource source;
     switch (parsed) {
       case YoutubeParsedVideo(:final videoId, :final originalUrl):
-        final meta = await _assertSingleVideoAllowed(channelId, videoId);
-        final originalTitle = _cleanOptionalTitle(meta?.title);
+        // Serverless single-video path: parse + store id only (no proxy / age gate).
+        final meta = _localSingleVideoPreview(videoId);
+        final originalTitle = _resolvedOriginalTitle(videoId, meta.title);
         final customTitle = _resolveCustomTitle(
           displayName: displayName,
           videoId: videoId,
@@ -175,7 +209,7 @@ class ContentController extends ChangeNotifier {
           displayName: displayName,
           originalTitle: originalTitle,
           customTitle: customTitle,
-          thumbnailUrl: meta?.thumbnailUrl,
+          thumbnailUrl: meta.thumbnailUrl,
         );
       case YoutubeParsedPlaylist(:final playlistId, :final originalUrl):
         source = await _contentRepository.addPlaylistSource(
@@ -294,7 +328,7 @@ class ContentController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetches playlist items via the local proxy and imports within free limits.
+  /// Fetches playlist items via the API backend and imports within channel limits.
   Future<PlaylistImportReport> fetchPlaylistVideos({
     required String channelId,
     required String sourceId,
@@ -303,8 +337,7 @@ class ContentController extends ChangeNotifier {
     if (!DevApiConfig.isPlaylistFetchAvailable) {
       throw const YoutubeApiException(
         code: 'proxy_disabled',
-        message:
-            'Playlist fetch is only available in debug builds with the local server.',
+        message: 'YouTube playlist API is not configured for this build.',
       );
     }
 
@@ -342,7 +375,6 @@ class ContentController extends ChangeNotifier {
     await loadChannel(channelId);
 
     try {
-      final isKidsChannel = await _isKidsChannel(channelId);
       final existingLinked = videosFor(channelId)
           .where((v) => v.sourceIds.contains(sourceId))
           .toList(growable: false);
@@ -359,17 +391,27 @@ class ContentController extends ChangeNotifier {
         max,
       );
 
+      final playlistId = source.youtubePlaylistId!;
+      final jobKey = 'source:$sourceId';
+      final idempotencyKey = idempotencyKeyForJob(jobKey);
       late final PlaylistFetchResult remote;
       if (remaining > 0) {
         remote = await playlistFetcher.fetchPlaylist(
-          playlistId: source.youtubePlaylistId!,
-          maxVideos: remaining,
+          playlistId: playlistId,
+          maxVideos: remaining.clamp(1, DevApiConfig.firstShipMaxVideos),
           forceRefresh: forceRefresh,
+          idempotencyKey: idempotencyKey,
         );
+        clearIdempotencyKey(jobKey);
+        if (DevApiConfig.usesRemoteWorker) {
+          try {
+            await refreshEntitlements();
+          } catch (_) {}
+        }
       } else if (existingLinked.isNotEmpty) {
         // At capacity: still re-validate/prune existing unplayable rows.
         remote = PlaylistFetchResult(
-          playlistId: source.youtubePlaylistId!,
+          playlistId: playlistId,
           videos: const [],
           hasMore: false,
           truncatedByLimit: true,
@@ -384,10 +426,11 @@ class ContentController extends ChangeNotifier {
         for (final item in remote.ageRestrictedVideos) item.youtubeVideoId,
       };
 
-      // Kids: allowed only. General: allowed + age-restricted metadata.
+      // No TUPICK age gate: kids and general both keep age-restricted metadata
+      // when the backend returns it. YouTube player enforces playback.
       final importItems = <PlaylistVideoItem>[
         ...remote.videos,
-        if (!isKidsChannel) ...remote.ageRestrictedVideos,
+        ...remote.ageRestrictedVideos,
       ];
 
       final playableOrAcceptedIds = {
@@ -396,40 +439,32 @@ class ContentController extends ChangeNotifier {
       final unplayableIds = <String>{
         ...remote.excludedVideoIds,
         ...localPlaceholderIds,
-      };
-      // General channels may keep age-restricted rows; do not prune them.
-      if (!isKidsChannel) {
-        unplayableIds.removeAll(ageRestrictedIdSet);
-      }
+      }..removeAll(ageRestrictedIdSet);
 
-      // Re-validate existing linked videos not confirmed in this fetch.
-      final needsValidation = existingLinked
-          .map((v) => v.youtubeVideoId)
-          .where(
-            (id) =>
-                !playableOrAcceptedIds.contains(id) &&
-                !unplayableIds.contains(id),
-          )
-          .toList(growable: false);
+      // Re-validate only when local Node proxy validate endpoint exists.
+      final needsValidation = DevApiConfig.supportsProxyVideoValidation
+          ? existingLinked
+              .map((v) => v.youtubeVideoId)
+              .where(
+                (id) =>
+                    !playableOrAcceptedIds.contains(id) &&
+                    !unplayableIds.contains(id),
+              )
+              .toList(growable: false)
+          : const <String>[];
       var extraPrivate = 0;
       var extraNotEmbeddable = 0;
       var extraMissing = 0;
-      var extraAgeRestricted = 0;
       var extraVerificationFailed = 0;
       if (needsValidation.isNotEmpty) {
         final validation = await playlistFetcher.validateVideoIds(
           needsValidation,
         );
         unplayableIds.addAll(validation.unplayableIds);
-        if (!isKidsChannel) {
-          unplayableIds.removeAll(validation.ageRestrictedIds);
-        }
+        unplayableIds.removeAll(validation.ageRestrictedIds);
         extraPrivate = validation.excludedPrivateDeleted;
         extraNotEmbeddable = validation.excludedNotEmbeddable;
         extraMissing = validation.excludedMissing;
-        extraAgeRestricted = isKidsChannel
-            ? validation.excludedAgeRestricted
-            : 0;
         extraVerificationFailed = validation.excludedVerificationFailed;
       }
 
@@ -444,9 +479,7 @@ class ContentController extends ChangeNotifier {
         excludedNotEmbeddable:
             remote.excludedNotEmbeddable + extraNotEmbeddable,
         excludedMissing: remote.excludedMissing + extraMissing,
-        excludedAgeRestricted: isKidsChannel
-            ? remote.excludedAgeRestricted + extraAgeRestricted
-            : 0,
+        excludedAgeRestricted: 0,
         excludedVerificationFailed:
             remote.excludedVerificationFailed + extraVerificationFailed,
         unplayableVideoIds: unplayableIds,
@@ -474,74 +507,65 @@ class ContentController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _isKidsChannel(String channelId) async {
-    final channel = await _channelRepository.getChannel(channelId);
-    // Missing channel should not silently allow restricted content.
-    return channel?.isKidsChannel ?? true;
-  }
-
-  /// Preview a single video (validate only — does not save).
+  /// Preview a single video without proxy or TUPICK age checks (does not save).
+  ///
+  /// Uses provisional title + official `i.ytimg.com` thumbnail pattern so
+  /// Hosting / release builds can add videos without the local Node server.
   Future<PlaylistVideoItem> previewSingleVideo({
     required String channelId,
     required String youtubeVideoId,
   }) async {
-    if (!DevApiConfig.isPlaylistFetchAvailable) {
-      throw const VideoVerificationFailedException();
-    }
-    final isKidsChannel = await _isKidsChannel(channelId);
-    final validation = await playlistFetcher.validateVideoIds([youtubeVideoId]);
-    if (validation.ageRestrictedIds.contains(youtubeVideoId)) {
-      if (isKidsChannel) {
-        throw AgeRestrictedVideoException(youtubeVideoId);
-      }
-      final meta = validation.metaFor(youtubeVideoId);
-      return meta ??
-          PlaylistVideoItem(
-            youtubeVideoId: youtubeVideoId,
-            title: ChannelVideo.provisionalTitleEn(youtubeVideoId),
-            position: 0,
-          );
-    }
-    if (validation.playableIds.contains(youtubeVideoId)) {
-      final meta = validation.metaFor(youtubeVideoId);
-      return meta ??
-          PlaylistVideoItem(
-            youtubeVideoId: youtubeVideoId,
-            title: ChannelVideo.provisionalTitleEn(youtubeVideoId),
-            position: 0,
-          );
-    }
-    throw VideoVerificationFailedException(youtubeVideoId);
+    // channelId kept for call-site compatibility; kids/general share this path.
+    return _localSingleVideoPreview(youtubeVideoId);
+  }
+
+  PlaylistVideoItem _localSingleVideoPreview(String youtubeVideoId) {
+    return PlaylistVideoItem(
+      youtubeVideoId: youtubeVideoId,
+      title: ChannelVideo.provisionalTitle(youtubeVideoId),
+      thumbnailUrl: ChannelVideo.defaultThumbnailUrl(youtubeVideoId),
+      position: 0,
+    );
   }
 
   /// Preview playlist videos without saving.
+  ///
+  /// [idempotencyKey] must stay stable across retries of the same user action.
   Future<PlaylistFetchResult> previewPlaylist({
     required String channelId,
     required String playlistId,
     required int maxVideos,
     bool forceRefresh = false,
+    String? idempotencyKey,
   }) async {
     if (!DevApiConfig.isPlaylistFetchAvailable) {
       throw const YoutubeApiException(
         code: 'proxy_disabled',
-        message: 'Local YouTube proxy is unavailable.',
+        message: 'YouTube playlist API is not configured for this build.',
       );
     }
-    final isKidsChannel = await _isKidsChannel(channelId);
+    final capped = maxVideos.clamp(1, DevApiConfig.firstShipMaxVideos);
+    final jobKey = _jobKeyForPlaylist(playlistId);
+    final key = idempotencyKey ?? idempotencyKeyForJob(jobKey);
     final remote = await playlistFetcher.fetchPlaylist(
       playlistId: playlistId,
-      maxVideos: maxVideos,
+      maxVideos: capped,
       forceRefresh: forceRefresh,
+      idempotencyKey: key,
     );
-    if (isKidsChannel) {
-      return remote;
+    clearIdempotencyKey(jobKey);
+    if (DevApiConfig.usesRemoteWorker) {
+      try {
+        await refreshEntitlements();
+      } catch (_) {}
     }
-    // General: surface age-restricted rows as selectable candidates.
+    // Kids and general: surface age-restricted rows as selectable candidates.
+    // YouTube player still enforces playback restrictions.
     return PlaylistFetchResult(
       playlistId: remote.playlistId,
       videos: [...remote.videos, ...remote.ageRestrictedVideos],
       hasMore: remote.hasMore,
-      truncatedByLimit: remote.truncatedByLimit,
+      truncatedByLimit: remote.truncatedByLimit || remote.videos.length >= capped,
       skippedInvalid: remote.skippedInvalid,
       excludedPrivateDeleted: remote.excludedPrivateDeleted,
       excludedNotEmbeddable: remote.excludedNotEmbeddable,
@@ -577,7 +601,7 @@ class ContentController extends ChangeNotifier {
     required PlaylistVideoItem meta,
     String displayName = '',
   }) async {
-    final originalTitle = _cleanOptionalTitle(meta.title);
+    final originalTitle = _resolvedOriginalTitle(youtubeVideoId, meta.title);
     final customTitle = _resolveCustomTitle(
       displayName: displayName,
       videoId: youtubeVideoId,
@@ -592,7 +616,8 @@ class ContentController extends ChangeNotifier {
           : (originalTitle ?? ChannelVideo.provisionalTitle(youtubeVideoId)),
       originalTitle: originalTitle,
       customTitle: customTitle,
-      thumbnailUrl: meta.thumbnailUrl,
+      thumbnailUrl:
+          meta.thumbnailUrl ?? ChannelVideo.defaultThumbnailUrl(youtubeVideoId),
     );
     await loadChannel(channelId);
     return source;
@@ -621,19 +646,8 @@ class ContentController extends ChangeNotifier {
         message: 'No videos selected.',
       );
     }
-    final isKidsChannel = await _isKidsChannel(channelId);
-    var items = List<PlaylistVideoItem>.from(selected);
-    if (isKidsChannel) {
-      final ids = items.map((e) => e.youtubeVideoId).toList();
-      final validation = await playlistFetcher.validateVideoIds(ids);
-      final blocked = validation.ageRestrictedIds.toSet();
-      items = items
-          .where((e) => !blocked.contains(e.youtubeVideoId))
-          .toList(growable: false);
-      if (items.isEmpty) {
-        throw AgeRestrictedVideoException(ids.first);
-      }
-    }
+    // No TUPICK age gate on selected import (kids and general).
+    final items = List<PlaylistVideoItem>.from(selected);
 
     late final ContentSource source;
     if (existingSourceId != null) {
@@ -704,39 +718,19 @@ class ContentController extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  /// Validates a single video via the local proxy before registration.
-  /// Age-restricted: blocked on kids channels only; allowed on general.
-  /// Does not mutate SharedPreferences on failure.
-  /// Returns metadata from the same videos.list response (no extra quota).
-  Future<PlaylistVideoItem?> _assertSingleVideoAllowed(
-    String channelId,
-    String youtubeVideoId,
-  ) async {
-    if (!DevApiConfig.isPlaylistFetchAvailable) {
-      throw const VideoVerificationFailedException();
-    }
-    final isKidsChannel = await _isKidsChannel(channelId);
-    final validation = await playlistFetcher.validateVideoIds([youtubeVideoId]);
-    if (validation.ageRestrictedIds.contains(youtubeVideoId)) {
-      if (isKidsChannel) {
-        throw AgeRestrictedVideoException(youtubeVideoId);
-      }
-      // General channel: age-restricted may still fail in the embedded player.
-      return validation.metaFor(youtubeVideoId);
-    }
-    if (validation.playableIds.contains(youtubeVideoId)) {
-      return validation.metaFor(youtubeVideoId);
-    }
-    // Private, deleted, non-embeddable, missing, or incomplete — not labeled
-    // as age-restricted.
-    throw VideoVerificationFailedException(youtubeVideoId);
-  }
-
   static String? _cleanOptionalTitle(String? value) {
     if (value == null) return null;
     final trimmed = value.trim();
     if (trimmed.isEmpty) return null;
     return trimmed;
+  }
+
+  /// Provisional titles are placeholders — never treat as verified originals.
+  static String? _resolvedOriginalTitle(String videoId, String? title) {
+    final cleaned = _cleanOptionalTitle(title);
+    if (cleaned == null) return null;
+    if (ChannelVideo.isProvisionalTitleText(cleaned, videoId)) return null;
+    return cleaned;
   }
 
   /// Treat empty / provisional / same-as-original display names as no custom.
@@ -775,9 +769,9 @@ class ContentController extends ChangeNotifier {
     if (text.contains('SocketException') ||
         text.contains('Failed host lookup') ||
         text.contains('Connection refused')) {
-      return 'Cannot reach the local YouTube proxy. Start server/ (npm start).';
+      return 'Cannot reach the YouTube API service. Check your connection and try again.';
     }
-    return 'Could not fetch playlist videos. Check the local server and try again.';
+    return 'Could not fetch playlist videos. Please try again shortly.';
   }
 
   Future<void> _syncChannelVideoCount(String channelId, int count) async {

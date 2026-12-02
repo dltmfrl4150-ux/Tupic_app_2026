@@ -4,10 +4,13 @@ import '../../../app/theme/tupic_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/tupic_channel.dart';
 import '../../../shared/repositories/channel_repository.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import 'channels_controller.dart';
 import 'premium_upsell_page.dart';
 
-Future<TupicChannel?> showCreateChannelDialog(BuildContext context) {
+Future<TupicChannel?> showCreateChannelDialog(BuildContext context) async {
+  if (!await ensureSignedIn(context)) return null;
+  if (!context.mounted) return null;
   return showDialog<TupicChannel>(
     context: context,
     builder: (dialogContext) => const _CreateChannelDialog(),

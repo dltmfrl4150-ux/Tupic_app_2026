@@ -101,8 +101,16 @@ class _TupicAppState extends State<TupicApp> {
             progressRepository: _progressRepository,
           );
 
+  late final AuthController _authController =
+      widget.authController ??
+      AuthController(firebaseReady: widget.firebaseReady);
+
   late final PlaylistVideoFetcher _playlistFetcher =
-      widget.playlistFetcher ?? HttpYoutubePlaylistProvider.create();
+      widget.playlistFetcher ??
+      HttpYoutubePlaylistProvider.create(
+        idTokenProvider: ({bool forceRefresh = false}) =>
+            _authController.getIdToken(forceRefresh: forceRefresh),
+      );
 
   late final ContentController _contentController =
       widget.contentController ??
@@ -117,10 +125,6 @@ class _TupicAppState extends State<TupicApp> {
     repository: widget.homeRepository ?? MockHomeRepository(),
     channelsController: _channelsController,
   );
-
-  late final AuthController _authController =
-      widget.authController ??
-      AuthController(firebaseReady: widget.firebaseReady);
 
   late final PublicProfileRepository _publicProfileRepository =
       widget.publicProfileRepository ??

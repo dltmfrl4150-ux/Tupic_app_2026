@@ -149,6 +149,119 @@ void main() {
         ),
       );
     });
+
+    // Module: LocalYoutubeApiClient (Worker auth/idempotency). Existing: this file. §10.
+    test('forwards Idempotency-Key header', () async {
+      Map<String, String>? seenHeaders;
+      final client = LocalYoutubeApiClient(
+        baseUrl: 'http://127.0.0.1:8787',
+        httpGet: (url, {headers}) async {
+          seenHeaders =
+              headers == null ? null : Map<String, String>.from(headers);
+          return http.Response(
+            jsonEncode({
+              'playlistId': 'PLabc',
+              'videos': const [],
+              'hasMore': false,
+              'truncatedByLimit': false,
+              'skippedInvalid': 0,
+            }),
+            200,
+          );
+        },
+      );
+      await client.fetchPlaylistVideos(
+        playlistId: 'PLabc',
+        maxVideos: 10,
+        idempotencyKey: 'pl-test-key-001',
+      );
+      expect(seenHeaders?['Idempotency-Key'], 'pl-test-key-001');
+    });
+
+    test('parses entitlements snapshot with Bearer token', () async {
+      final client = LocalYoutubeApiClient(
+        baseUrl: 'http://127.0.0.1:8787',
+        idTokenProvider: ({bool forceRefresh = false}) async => 'tok',
+        httpGet: (url, {headers}) async {
+          expect(url.path, endsWith('/api/me/entitlements'));
+          expect(headers?['Authorization'], 'Bearer tok');
+          return http.Response(
+            jsonEncode({
+              'uid': 'u1',
+              'plan': 'FREE',
+              'monthKey': '2026-04',
+              'usageTimezone': 'Asia/Seoul',
+              'limits': {
+                'playlistImportsPerMonth': 2,
+                'maxVideosPerImport': 50,
+              },
+              'usage': {
+                'playlistImportsUsed': 1,
+                'playlistImportsRemaining': 1,
+              },
+              'planMutableByClient': false,
+            }),
+            200,
+          );
+        },
+      );
+      final snap = await client.fetchEntitlements();
+      expect(snap.plan, 'FREE');
+      expect(snap.playlistImportsUsed, 1);
+      expect(snap.playlistImportsRemaining, 1);
+      expect(snap.planMutableByClient, isFalse);
+    });
+
+    test('refreshes token once on 401 then maps plan_limit_exceeded', () async {
+      var calls = 0;
+      var refreshAsks = 0;
+      final client = LocalYoutubeApiClient(
+        baseUrl: 'http://127.0.0.1:8787',
+        idTokenProvider: ({bool forceRefresh = false}) async {
+          if (forceRefresh) refreshAsks += 1;
+          return forceRefresh ? 'fresh' : 'stale';
+        },
+        httpGet: (url, {headers}) async {
+          calls += 1;
+          if (headers?['Authorization'] == 'Bearer stale') {
+            return http.Response(
+              jsonEncode({
+                'error': {'code': 'unauthorized', 'message': 'expired'},
+              }),
+              401,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'code': 'plan_limit_exceeded',
+                'message': 'Monthly playlist import limit reached',
+              },
+            }),
+            429,
+          );
+        },
+      );
+      await expectLater(
+        client.fetchEntitlements(),
+        throwsA(
+          isA<YoutubeApiException>().having(
+            (e) => e.isPlanLimitExceeded,
+            'plan limit',
+            isTrue,
+          ),
+        ),
+      );
+      expect(calls, 2);
+      expect(refreshAsks, 1);
+    });
+
+    test('newIdempotencyKey is unique and header-safe', () {
+      final a = LocalYoutubeApiClient.newIdempotencyKey();
+      final b = LocalYoutubeApiClient.newIdempotencyKey();
+      expect(a, isNot(b));
+      expect(RegExp(r'^[\w.:-]{8,128}$').hasMatch(a), isTrue);
+    });
   });
 
   group('importPlaylistVideos', () {

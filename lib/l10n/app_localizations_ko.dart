@@ -403,7 +403,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get accountGuestBody =>
-      'Google로 로그인하면 계정 정보를 확인할 수 있습니다. 로그인 없이도 로컬에서 채널을 계속 이용할 수 있습니다.';
+      'Google로 로그인하면 계정 정보를 확인하고, 재생·채널 만들기·관리·공유 기능을 사용할 수 있습니다. 홈과 공개 채널 탐색은 로그인 없이 가능합니다.';
+
+  @override
+  String get signInRequiredTitle => '로그인이 필요합니다';
+
+  @override
+  String get signInRequiredBody => '이 기능을 사용하려면 Google 계정으로 로그인해 주세요.';
 
   @override
   String get accountContinueWithGoogle => 'Google로 계속하기';
@@ -815,7 +821,69 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get apiNotConnectedBanner =>
-      '재생목록·유튜버 영상은 YouTube API 연결 전까지 가져오지 않습니다.';
+      '유튜버 가져오기는 로컬 YouTube 프록시(개발용)가 있을 때만 사용할 수 있습니다. Hosting/릴리스에서는 재생목록 또는 개별 영상 URL을 이용해 주세요.';
+
+  @override
+  String get contentPlaylistCreatorUnavailable =>
+      '재생목록·유튜버 가져오기에는 로컬 YouTube 프록시가 필요합니다. server 폴더에서 npm start를 실행하세요(디버그 빌드).';
+
+  @override
+  String get contentCreatorUnavailableOnHosting =>
+      '유튜버 가져오기는 아직 지원되지 않습니다. 재생목록 URL을 사용하거나 개별 영상을 추가해 주세요.';
+
+  @override
+  String playlistImportUsageLabel(
+    String plan,
+    int used,
+    int limit,
+    int remaining,
+  ) {
+    return '요금제 $plan · 이번 달 재생목록 가져오기 $used/$limit회 (남은 횟수 $remaining)';
+  }
+
+  @override
+  String get playlistImportUsageWarningTitle => '가져오기 횟수를 사용할까요?';
+
+  @override
+  String get playlistImportUsageWarningBody =>
+      '재생목록을 확인하면 영상을 저장하지 않아도 이번 달 가져오기 횟수가 1회 차감됩니다.';
+
+  @override
+  String get playlistImportUsageWarningConfirm => '계속';
+
+  @override
+  String playlistImportTruncatedNotice(int count) {
+    return '이 재생목록에서 최대 $count개 영상만 표시합니다. 전체 재생목록이 아닙니다.';
+  }
+
+  @override
+  String get playlistImportPlanLimitReached => '이번 달 재생목록 가져오기 횟수를 모두 사용했습니다.';
+
+  @override
+  String get playlistImportServiceQuotaExceeded =>
+      '오늘 서비스 사용량이 모두 소진되었습니다. 내일 다시 시도해 주세요.';
+
+  @override
+  String get playlistImportRateLimited => '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get playlistImportConflict => '이미 재생목록을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get playlistImportNotAvailable => '비공개·삭제되었거나 가져올 수 없는 재생목록입니다.';
+
+  @override
+  String get playlistImportNetworkError => '서비스에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.';
+
+  @override
+  String get playlistImportServerError => '일시적인 서비스 장애입니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get playlistImportSignInRequired =>
+      '재생목록을 가져오려면 Google 계정으로 로그인해 주세요.';
+
+  @override
+  String get playlistImportChecking => '재생목록 확인 중…';
 
   @override
   String get importStatusReady => '준비됨';
@@ -870,7 +938,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get contentProxyConnectionFailed =>
-      '영상 확인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+      '로컬 YouTube 프록시에 연결할 수 없습니다. server 폴더에서 npm start 후 다시 시도해 주세요.';
 
   @override
   String get contentProxyQuotaExceeded => '영상 확인 요청 한도에 도달했습니다.';

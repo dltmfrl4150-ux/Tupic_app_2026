@@ -4,15 +4,19 @@ import 'package:tupic/features/channels/data/local_channel_repository.dart';
 import 'package:tupic/features/content/data/local_content_repository.dart';
 import 'package:tupic/features/content/data/playlist_video_fetcher.dart';
 import 'package:tupic/features/content/presentation/content_controller.dart';
+import 'package:tupic/shared/models/channel_video.dart';
 import 'package:tupic/shared/models/content_enums.dart';
+import 'package:tupic/shared/models/entitlements_models.dart';
 import 'package:tupic/shared/models/playlist_fetch_models.dart';
 
+/// Module: creator resolve + selective import. Existing: this file. §10 tests.
 class _CreatorFetcher implements PlaylistVideoFetcher {
   @override
   Future<PlaylistFetchResult> fetchPlaylist({
     required String playlistId,
     required int maxVideos,
     bool forceRefresh = false,
+    String? idempotencyKey,
   }) async {
     return PlaylistFetchResult(
       playlistId: playlistId,
@@ -28,6 +32,20 @@ class _CreatorFetcher implements PlaylistVideoFetcher {
       hasMore: false,
       truncatedByLimit: false,
       skippedInvalid: 0,
+    );
+  }
+
+  @override
+  Future<EntitlementsSnapshot> fetchEntitlements() async {
+    return const EntitlementsSnapshot(
+      uid: 'test',
+      plan: 'FREE',
+      monthKey: '2026-04',
+      usageTimezone: 'Asia/Seoul',
+      playlistImportsPerMonth: 2,
+      maxVideosPerImport: 50,
+      playlistImportsUsed: 0,
+      playlistImportsRemaining: 2,
     );
   }
 
@@ -117,7 +135,7 @@ void main() {
     expect(sources.single.youtubePlaylistId, resolved.uploadsPlaylistId);
   });
 
-  test('previewSingleVideo returns title from validation meta', () async {
+  test('previewSingleVideo returns local provisional title (no proxy)', () async {
     final contentRepo = LocalContentRepository();
     final channelRepo = LocalChannelRepository();
     final channel = await channelRepo.createChannel(
@@ -133,7 +151,10 @@ void main() {
       channelId: channel.id,
       youtubeVideoId: 'abcdefghijk',
     );
-    expect(meta.title, 'Real abcdefghijk');
-    expect(meta.channelTitle, 'Creator');
+    expect(meta.title, ChannelVideo.provisionalTitle('abcdefghijk'));
+    expect(
+      meta.thumbnailUrl,
+      ChannelVideo.defaultThumbnailUrl('abcdefghijk'),
+    );
   });
 }

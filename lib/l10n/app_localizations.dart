@@ -851,8 +851,20 @@ abstract class AppLocalizations {
   /// No description provided for @accountGuestBody.
   ///
   /// In en, this message translates to:
-  /// **'Sign in with Google to see your account details. You can keep using local channels without signing in.'**
+  /// **'Sign in with Google to view account details and use playback, channel create/manage, and sharing. Home and public channel browsing work without signing in.'**
   String get accountGuestBody;
+
+  /// No description provided for @signInRequiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in required'**
+  String get signInRequiredTitle;
+
+  /// No description provided for @signInRequiredBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Please sign in with Google to use this feature.'**
+  String get signInRequiredBody;
 
   /// No description provided for @accountContinueWithGoogle.
   ///
@@ -1631,8 +1643,109 @@ abstract class AppLocalizations {
   /// No description provided for @apiNotConnectedBanner.
   ///
   /// In en, this message translates to:
-  /// **'Playlist and creator videos are not fetched until YouTube API is connected.'**
+  /// **'Creator import needs the local YouTube proxy (dev only). On Hosting/release, use playlist or individual video URLs.'**
   String get apiNotConnectedBanner;
+
+  /// No description provided for @contentPlaylistCreatorUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist and creator import need the local YouTube proxy. Run npm start in the server folder (debug builds).'**
+  String get contentPlaylistCreatorUnavailable;
+
+  /// No description provided for @contentCreatorUnavailableOnHosting.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator (YouTuber) import is not available yet. Use a playlist URL or add individual videos.'**
+  String get contentCreatorUnavailableOnHosting;
+
+  /// No description provided for @playlistImportUsageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan {plan} · Playlist imports this month: {used}/{limit} (remaining {remaining})'**
+  String playlistImportUsageLabel(
+    String plan,
+    int used,
+    int limit,
+    int remaining,
+  );
+
+  /// No description provided for @playlistImportUsageWarningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use one playlist import?'**
+  String get playlistImportUsageWarningTitle;
+
+  /// No description provided for @playlistImportUsageWarningBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking this playlist uses 1 of your monthly import allowances, even if you do not save any videos afterward.'**
+  String get playlistImportUsageWarningBody;
+
+  /// No description provided for @playlistImportUsageWarningConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get playlistImportUsageWarningConfirm;
+
+  /// No description provided for @playlistImportTruncatedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing up to {count} videos from this playlist. This is not the full playlist.'**
+  String playlistImportTruncatedNotice(int count);
+
+  /// No description provided for @playlistImportPlanLimitReached.
+  ///
+  /// In en, this message translates to:
+  /// **'You have used all playlist imports for this month.'**
+  String get playlistImportPlanLimitReached;
+
+  /// No description provided for @playlistImportServiceQuotaExceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily service capacity is full. Please try again tomorrow.'**
+  String get playlistImportServiceQuotaExceeded;
+
+  /// No description provided for @playlistImportRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests. Please wait a moment and try again.'**
+  String get playlistImportRateLimited;
+
+  /// No description provided for @playlistImportConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This playlist is already being fetched. Please wait a moment and try again.'**
+  String get playlistImportConflict;
+
+  /// No description provided for @playlistImportNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This playlist cannot be imported (private, deleted, or unavailable).'**
+  String get playlistImportNotAvailable;
+
+  /// No description provided for @playlistImportNetworkError.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot reach the service. Check your connection and try again.'**
+  String get playlistImportNetworkError;
+
+  /// No description provided for @playlistImportServerError.
+  ///
+  /// In en, this message translates to:
+  /// **'The service is temporarily unavailable. Please try again shortly.'**
+  String get playlistImportServerError;
+
+  /// No description provided for @playlistImportSignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Google to import playlists.'**
+  String get playlistImportSignInRequired;
+
+  /// No description provided for @playlistImportChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking playlist…'**
+  String get playlistImportChecking;
 
   /// No description provided for @importStatusReady.
   ///
@@ -1720,7 +1833,7 @@ abstract class AppLocalizations {
   /// No description provided for @contentProxyConnectionFailed.
   ///
   /// In en, this message translates to:
-  /// **'Unable to reach the video verification server. Please try again later.'**
+  /// **'Unable to reach the local YouTube proxy. Run npm start in the server folder and try again.'**
   String get contentProxyConnectionFailed;
 
   /// No description provided for @contentProxyQuotaExceeded.

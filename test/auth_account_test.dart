@@ -75,7 +75,7 @@ void main() {
     await pumpFrames(tester);
 
     expect(find.text('Google로 계속하기'), findsOneWidget);
-    expect(find.textContaining('로그인 없이도'), findsOneWidget);
+    expect(find.textContaining('홈과 공개 채널 탐색'), findsOneWidget);
 
     // firebaseReady=false disables the button — enable path via consent when ready.
     final button = tester.widget<ElevatedButton>(

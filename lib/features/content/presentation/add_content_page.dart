@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/tupic_colors.dart';
+import '../../../core/config/dev_api_config.dart';
 import '../../../core/utils/open_youtube.dart';
 import '../../../core/utils/title_sort.dart';
+import '../../../features/auth/presentation/auth_controller.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/content_enums.dart';
+import '../../../shared/models/entitlements_models.dart';
 import '../../../shared/models/playlist_fetch_models.dart';
 import '../../../shared/models/youtube_url_parse_result.dart';
 import '../../../shared/repositories/content_repository.dart';
 import 'content_controller.dart';
+import 'youtube_api_user_messages.dart';
 
 enum _ContentTab { video, playlist, creator }
 
@@ -45,6 +49,17 @@ class _AddContentPageState extends State<AddContentPage> {
   bool _truncated = false;
   String? _activePlaylistId;
   String? _activeOriginalUrl;
+  String? _playlistIdempotencyKey;
+  String? _playlistIdempotencyPlaylistId;
+  EntitlementsSnapshot? _entitlements;
+  bool _entitlementsLoading = false;
+  bool _usageWarningAccepted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadEntitlements());
+  }
 
   @override
   void dispose() {
@@ -52,7 +67,23 @@ class _AddContentPageState extends State<AddContentPage> {
     super.dispose();
   }
 
-  void _clearPreview() {
+  Future<void> _loadEntitlements() async {
+    if (!DevApiConfig.usesRemoteWorker || !mounted) return;
+    final auth = AuthScope.of(context);
+    if (!auth.isSignedIn) return;
+    setState(() => _entitlementsLoading = true);
+    try {
+      final snap = await ContentScope.of(context).refreshEntitlements();
+      if (!mounted) return;
+      setState(() => _entitlements = snap);
+    } catch (_) {
+      // Usage label is best-effort; fetch errors surface on confirm.
+    } finally {
+      if (mounted) setState(() => _entitlementsLoading = false);
+    }
+  }
+
+  void _clearPreview({bool clearIdempotency = true}) {
     _singlePreview = null;
     _resolvedChannel = null;
     _previewTitle = null;
@@ -63,6 +94,25 @@ class _AddContentPageState extends State<AddContentPage> {
     _truncated = false;
     _activePlaylistId = null;
     _activeOriginalUrl = null;
+    if (clearIdempotency) {
+      _playlistIdempotencyKey = null;
+      _playlistIdempotencyPlaylistId = null;
+      _usageWarningAccepted = false;
+    }
+  }
+
+  String _idempotencyKeyFor(String playlistId) {
+    if (_playlistIdempotencyPlaylistId == playlistId &&
+        _playlistIdempotencyKey != null) {
+      return _playlistIdempotencyKey!;
+    }
+    final key = ContentScope.of(context).idempotencyKeyForJob(
+      'playlist:$playlistId',
+      renew: true,
+    );
+    _playlistIdempotencyKey = key;
+    _playlistIdempotencyPlaylistId = playlistId;
+    return key;
   }
 
   void _syncTabFromParsed(YoutubeUrlParseResult result) {
@@ -113,15 +163,31 @@ class _AddContentPageState extends State<AddContentPage> {
     if (!opened) setState(() => _errorText = l10n.openYoutubeFailed);
   }
 
-  String _mapApiError(AppLocalizations l10n, YoutubeApiException error) {
-    return switch (error.code) {
-      'connection_failed' || 'timeout' || 'proxy_disabled' =>
-        l10n.contentProxyConnectionFailed,
-      'quota_exceeded' || 'daily_limit' => l10n.contentProxyQuotaExceeded,
-      'channel_not_found' || 'invalid_channel' || 'uploads_unavailable' =>
-        l10n.contentCreatorResolveFailed,
-      _ => l10n.contentProxyVerifyFailed,
-    };
+  String _mapApiError(AppLocalizations l10n, YoutubeApiException error) =>
+      youtubeApiUserMessage(l10n, error);
+
+  Future<bool> _confirmUsageDeduction(AppLocalizations l10n) async {
+    if (!DevApiConfig.usesRemoteWorker) return true;
+    if (_usageWarningAccepted) return true;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.playlistImportUsageWarningTitle),
+        content: Text(l10n.playlistImportUsageWarningBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.playlistImportUsageWarningConfirm),
+          ),
+        ],
+      ),
+    );
+    if (go == true) _usageWarningAccepted = true;
+    return go == true;
   }
 
   List<PlaylistVideoItem> _sortedPreview() {
@@ -148,8 +214,10 @@ class _AddContentPageState extends State<AddContentPage> {
   }
 
   Future<void> _confirmContent() async {
+    if (_busy) return;
     final l10n = AppLocalizations.of(context);
     final content = ContentScope.of(context);
+    final auth = AuthScope.of(context);
     final rawParsed = content.parseUrl(_urlController.text);
     if (rawParsed is YoutubeUrlParseFailure) {
       setState(() {
@@ -171,12 +239,37 @@ class _AddContentPageState extends State<AddContentPage> {
       _parsed = rawParsed;
       _errorText = null;
       _syncTabFromParsed(rawParsed);
+    });
+
+    final parsed = _effectiveParsed(content);
+
+    if (parsed is YoutubeParsedCreator &&
+        !DevApiConfig.isCreatorImportAvailable) {
+      setState(() {
+        _errorText = l10n.contentCreatorUnavailableOnHosting;
+        _clearPreview();
+      });
+      return;
+    }
+
+    final needsPlaylistApi =
+        parsed is YoutubeParsedPlaylist || parsed is YoutubeParsedCreator;
+    if (needsPlaylistApi && DevApiConfig.usesRemoteWorker && !auth.isSignedIn) {
+      setState(() => _errorText = l10n.playlistImportSignInRequired);
+      return;
+    }
+    if (needsPlaylistApi) {
+      final ok = await _confirmUsageDeduction(l10n);
+      if (!ok || !mounted) return;
+    }
+
+    setState(() {
       _busy = true;
-      _clearPreview();
+      // Keep idempotency key across retries of the same playlist confirm.
+      _clearPreview(clearIdempotency: false);
     });
 
     try {
-      final parsed = _effectiveParsed(content);
       if (parsed is YoutubeParsedVideo) {
         final meta = await content.previewSingleVideo(
           channelId: widget.channelId,
@@ -191,11 +284,13 @@ class _AddContentPageState extends State<AddContentPage> {
           _tab = _ContentTab.video;
         });
       } else if (parsed is YoutubeParsedPlaylist) {
+        final key = _idempotencyKeyFor(parsed.playlistId);
         final remote = await content.previewPlaylist(
           channelId: widget.channelId,
           playlistId: parsed.playlistId,
-          maxVideos: 50,
-          forceRefresh: true,
+          maxVideos: DevApiConfig.firstShipMaxVideos,
+          forceRefresh: !DevApiConfig.usesRemoteWorker,
+          idempotencyKey: key,
         );
         if (!mounted) return;
         setState(() {
@@ -203,12 +298,17 @@ class _AddContentPageState extends State<AddContentPage> {
           _selectedIds
             ..clear()
             ..addAll(remote.videos.map((v) => v.youtubeVideoId));
-          _hasMore = remote.hasMore;
-          _truncated = remote.truncatedByLimit;
+          _hasMore = remote.hasMore && !DevApiConfig.usesRemoteWorker;
+          _truncated = remote.truncatedByLimit || remote.hasMore;
           _previewTitle = 'Playlist';
           _activePlaylistId = parsed.playlistId;
           _activeOriginalUrl = parsed.originalUrl;
           _tab = _ContentTab.playlist;
+          _entitlements = content.entitlements ?? _entitlements;
+          // New confirm after success needs a fresh key.
+          _playlistIdempotencyKey = null;
+          _playlistIdempotencyPlaylistId = null;
+          _usageWarningAccepted = false;
         });
       } else if (parsed is YoutubeParsedCreator) {
         final resolved = await content.resolveCreatorChannel(
@@ -217,12 +317,16 @@ class _AddContentPageState extends State<AddContentPage> {
           username: parsed.username,
           customName: parsed.customName,
         );
-        final maxVideos = _importMode == CreatorImportMode.recent30 ? 30 : 50;
+        final maxVideos = _importMode == CreatorImportMode.recent30
+            ? 30
+            : DevApiConfig.firstShipMaxVideos;
+        final key = _idempotencyKeyFor(resolved.uploadsPlaylistId);
         final remote = await content.previewPlaylist(
           channelId: widget.channelId,
           playlistId: resolved.uploadsPlaylistId,
           maxVideos: maxVideos,
-          forceRefresh: true,
+          forceRefresh: !DevApiConfig.usesRemoteWorker,
+          idempotencyKey: key,
         );
         if (!mounted) return;
         setState(() {
@@ -237,11 +341,16 @@ class _AddContentPageState extends State<AddContentPage> {
                   ? <String>{}
                   : remote.videos.map((v) => v.youtubeVideoId),
             );
-          _hasMore = remote.hasMore || _importMode == CreatorImportMode.all;
-          _truncated = remote.truncatedByLimit;
+          _hasMore = !DevApiConfig.usesRemoteWorker &&
+              (remote.hasMore || _importMode == CreatorImportMode.all);
+          _truncated = remote.truncatedByLimit || remote.hasMore;
           _activePlaylistId = resolved.uploadsPlaylistId;
           _activeOriginalUrl = parsed.originalUrl;
           _tab = _ContentTab.creator;
+          _entitlements = content.entitlements ?? _entitlements;
+          _playlistIdempotencyKey = null;
+          _playlistIdempotencyPlaylistId = null;
+          _usageWarningAccepted = false;
         });
       } else if (rawParsed is YoutubeParsedAmbiguousWatchPlaylist) {
         // Wait for user choice; still show ambiguous UI.
@@ -265,6 +374,8 @@ class _AddContentPageState extends State<AddContentPage> {
   }
 
   Future<void> _loadMoreCreatorOrPlaylist() async {
+    // Worker first-ship clamp is 50; extra pages would burn another monthly import.
+    if (DevApiConfig.usesRemoteWorker) return;
     final playlistId = _activePlaylistId;
     if (playlistId == null || _busy) return;
     final l10n = AppLocalizations.of(context);
@@ -456,6 +567,41 @@ class _AddContentPageState extends State<AddContentPage> {
                   },
           ),
           const SizedBox(height: 14),
+          if (DevApiConfig.usesRemoteWorker) ...[
+            if (_entitlementsLoading)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            else if (_entitlements != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  l10n.playlistImportUsageLabel(
+                    _entitlements!.plan,
+                    _entitlements!.playlistImportsUsed,
+                    _entitlements!.playlistImportsPerMonth,
+                    _entitlements!.playlistImportsRemaining,
+                  ),
+                  style: const TextStyle(
+                    color: TupicColors.mutedText,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+          ],
+          if (_tab == _ContentTab.creator &&
+              !DevApiConfig.isCreatorImportAvailable)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                l10n.contentCreatorUnavailableOnHosting,
+                style: const TextStyle(
+                  color: TupicColors.mutedText,
+                  fontSize: 13,
+                ),
+              ),
+            ),
           TextField(
             controller: _urlController,
             keyboardType: TextInputType.url,
@@ -572,6 +718,16 @@ class _AddContentPageState extends State<AddContentPage> {
           if (_busy) ...[
             const SizedBox(height: 20),
             const Center(child: CircularProgressIndicator()),
+            const SizedBox(height: 8),
+            Center(
+              child: Text(
+                l10n.playlistImportChecking,
+                style: const TextStyle(
+                  color: TupicColors.mutedText,
+                  fontSize: 12,
+                ),
+              ),
+            ),
           ],
           if (_singlePreview != null) ...[
             const SizedBox(height: 16),
@@ -595,6 +751,18 @@ class _AddContentPageState extends State<AddContentPage> {
                 subtitle: _resolvedChannel?.channelId,
                 thumbUrl: _previewThumb,
               ),
+            if (_truncated) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.playlistImportTruncatedNotice(
+                  DevApiConfig.firstShipMaxVideos,
+                ),
+                style: const TextStyle(
+                  color: TupicColors.mutedText,
+                  fontSize: 12,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,

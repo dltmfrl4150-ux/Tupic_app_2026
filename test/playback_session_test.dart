@@ -142,5 +142,18 @@ void main() {
       expect(session.phase, PlaybackPhase.allUnavailable);
       expect(session.errorMessage, 'none left');
     });
+
+    test('syncToVideoId works while locked without changing phase', () {
+      final session = PlaybackSession(
+        queue: [_video('a'), _video('b', order: 1)],
+      );
+      session.markPlaying();
+      session.setLocked(true);
+      expect(session.selectIndex(1), isFalse);
+      expect(session.syncToVideoId('b'), isTrue);
+      expect(session.currentIndex, 1);
+      expect(session.phase, PlaybackPhase.playing);
+      expect(session.locked, isTrue);
+    });
   });
 }

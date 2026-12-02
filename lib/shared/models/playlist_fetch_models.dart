@@ -346,10 +346,17 @@ class YoutubeApiException implements Exception {
   final String message;
 
   bool get isMissingApiKey => code == 'missing_api_key';
-  bool get isQuotaExceeded => code == 'quota_exceeded';
+  bool get isQuotaExceeded =>
+      code == 'quota_exceeded' || code == 'quota_exhausted';
   bool get isConnectionFailed =>
       code == 'connection_failed' || code == 'timeout';
+  bool get isProxyDisabled => code == 'proxy_disabled';
   bool get isDailyLimit => code == 'daily_limit';
+  bool get isUnauthorized => code == 'unauthorized';
+  bool get isPlanLimitExceeded => code == 'plan_limit_exceeded';
+  bool get isRateLimited => code == 'rate_limited';
+  bool get isConflict => code == 'conflict' || code == 'already_fetching';
+  bool get isNotFound => code == 'not_found';
 
   @override
   String toString() => 'YoutubeApiException($code)';

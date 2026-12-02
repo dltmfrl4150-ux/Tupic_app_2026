@@ -57,6 +57,19 @@ class PlaybackSession {
     return true;
   }
 
+  /// Quietly align [currentIndex] to a queue video id (works while locked).
+  /// Does not change [phase] — used when the IFrame is already on that id
+  /// or when restoring from related-video drift.
+  bool syncToVideoId(String videoId) {
+    final idx = queue.indexWhere((v) => v.youtubeVideoId == videoId);
+    if (idx < 0) return false;
+    if (currentIndex == idx) return true;
+    currentIndex = idx;
+    _handlingEnded = false;
+    errorMessage = null;
+    return true;
+  }
+
   /// Advances after a video ends. Duplicate ended events within 2s for the
   /// same video id are ignored. Returns whether the index advanced.
   bool onVideoEnded({DateTime? now}) {

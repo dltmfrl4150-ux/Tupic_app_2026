@@ -1,0 +1,13 @@
+node_modules/
+.wrangler/
+.dev.vars
+.firebase_id_token
+firebase_id_token.txt
+.secrets.json
+.dist/
+dist/
+coverage/
+*.log
+.DS_Store
+scripts/.live_verify_report.json
+

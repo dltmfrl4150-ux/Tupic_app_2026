@@ -27,16 +27,25 @@
 - Import summary SnackBar + player auto-skip for unplayable runtime errors
 - Free 100 limit counts playable videos only after prune
 
-## STEP 4B+ candidates
+## Workers playlist backend completed (2026-12-02)
 
-1. **Creator uploads fetch** (same local proxy pattern, then later Functions)
-2. **Production secure proxy** (only when ready — still no keys in the app)
-3. **Auto sync job (Premium)**
-   - Daily creator checks on server
-   - Max 10 auto-sync creator sources
+- Cloudflare Worker Free + D1 + KV deployed (`tupic-youtube-api`)
+- Firebase Spark maintained; Hosting release points at Worker HTTPS
+- Playlist preview/import via Bearer Firebase token + Idempotency-Key
+- Entitlements UI (plan / monthly remaining); preview consumes 1 monthly import
+- Creator import still local-proxy-only (unsupported on Hosting/Worker)
+- Pending user browser E2E on https://tupic-project.web.app
+
+## Next candidates
+
+1. **Browser E2E** — login → playlist preview → select/save → play; confirm no double charge on save
+2. **Creator uploads fetch on Worker** (uploads playlist resolve + same import limits)
+3. **PREMIUM / PRO entitlements + billing** (server-managed plan; no client mutation)
+4. **Auto sync job (Premium)** — daily creator checks; max sync slots per plan
 
 ## Keep going forward
 
 - No API keys in the Flutter client
 - Keep `ContentRepository` / provider interfaces stable
 - All new strings in `lib/l10n/app_*.arb`
+- Stay on Firebase Spark + Cloudflare Workers Free until product needs require otherwise

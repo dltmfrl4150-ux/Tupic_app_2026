@@ -4,6 +4,7 @@ import '../../../app/theme/tupic_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../account/presentation/account_page.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import '../../channels/presentation/channels_controller.dart';
 import '../../channels/presentation/create_channel_dialog.dart';
 import '../../profile/presentation/public_profile_controller.dart';
@@ -19,13 +20,8 @@ class SelectChannelToSharePage extends StatelessWidget {
     final profile = PublicProfileScope.of(context);
 
     if (!auth.isSignedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.shareNeedSignIn)),
-      );
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const AccountPage()),
-      );
-      return;
+      final signedIn = await ensureSignedIn(context);
+      if (!context.mounted || !signedIn) return;
     }
     if (!profile.hasNickname) {
       ScaffoldMessenger.of(context).showSnackBar(

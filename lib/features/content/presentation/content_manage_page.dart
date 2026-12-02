@@ -10,6 +10,7 @@ import '../../../shared/models/playlist_fetch_models.dart';
 import '../../../shared/repositories/content_repository.dart';
 import 'add_content_page.dart';
 import 'content_controller.dart';
+import 'youtube_api_user_messages.dart';
 
 class ContentManagePage extends StatefulWidget {
   const ContentManagePage({super.key, required this.channelId});
@@ -295,15 +296,7 @@ class _ContentManagePageState extends State<ContentManagePage> {
     } on YoutubeApiException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error.isConnectionFailed
-                ? l10n.localServerRequired
-                : error.isQuotaExceeded
-                ? l10n.quotaExceededMessage
-                : l10n.contentCreatorResolveFailed,
-          ),
-        ),
+        SnackBar(content: Text(youtubeApiUserMessage(l10n, error))),
       );
     } catch (_) {
       if (!mounted) return;
@@ -350,17 +343,8 @@ class _ContentManagePageState extends State<ContentManagePage> {
       );
     } on YoutubeApiException catch (error) {
       if (!mounted) return;
-      final message = error.isMissingApiKey
-          ? l10n.localApiKeyRequired
-          : error.isQuotaExceeded
-          ? l10n.quotaExceededMessage
-          : error.isDailyLimit
-          ? l10n.dailyLocalLimitMessage
-          : error.isConnectionFailed
-          ? l10n.localServerRequired
-          : error.message;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
+        SnackBar(content: Text(youtubeApiUserMessage(l10n, error))),
       );
     } on VideoLimitExceededException catch (error) {
       if (!mounted) return;
@@ -615,16 +599,14 @@ class _ContentManagePageState extends State<ContentManagePage> {
                       ),
                     );
                   }),
-                if (!DevApiConfig.isPlaylistFetchAvailable &&
+                if (!DevApiConfig.isCreatorImportAvailable &&
                     sources.any(
-                      (s) =>
-                          s.sourceType == ContentSourceType.creator ||
-                          s.sourceType == ContentSourceType.playlist,
+                      (s) => s.sourceType == ContentSourceType.creator,
                     ))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(
-                      l10n.apiNotConnectedBanner,
+                      l10n.contentCreatorUnavailableOnHosting,
                       style: const TextStyle(
                         color: TupicColors.mutedText,
                         fontSize: 12,

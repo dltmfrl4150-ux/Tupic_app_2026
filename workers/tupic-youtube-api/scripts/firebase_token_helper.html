@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>TUPICK Firebase ID Token Helper</title>
+    <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 42rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+      }
+      button {
+        font-size: 1rem;
+        padding: 0.6rem 1rem;
+        margin: 0.25rem 0.5rem 0.25rem 0;
+      }
+      textarea {
+        width: 100%;
+        min-height: 8rem;
+        font-family: ui-monospace, monospace;
+        font-size: 0.8rem;
+      }
+      .warn {
+        background: #fff3cd;
+        padding: 0.75rem;
+        border-radius: 6px;
+      }
+      .err {
+        background: #f8d7da;
+        padding: 0.75rem;
+        border-radius: 6px;
+        white-space: pre-wrap;
+      }
+      code {
+        background: #f1f3f5;
+        padding: 0.1rem 0.3rem;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TUPICK Firebase ID Token Helper</h1>
+    <p class="warn">
+      <strong>반드시</strong>
+      <code>http://localhost:8790/firebase_token_helper</code>
+      로 여세요.
+      <code>127.0.0.1</code> 로 열면 Google 팝업에
+      <em>The requested action is invalid.</em> 가 납니다 (승인 도메인 불일치).
+      <br />
+      토큰을 채팅에 붙여 넣지 마세요.
+    </p>
+    <div id="hostWarn" class="err" hidden></div>
+    <p>
+      <button id="login">Google로 로그인</button>
+      <button id="refresh" disabled>토큰 갱신</button>
+      <button id="saveProject" disabled>프로젝트에 저장</button>
+      <button id="download" disabled>다운로드</button>
+      <button id="logout" disabled>로그아웃</button>
+    </p>
+    <p id="status">대기 중…</p>
+    <div id="error" class="err" hidden></div>
+    <textarea id="token" readonly placeholder="ID Token이 여기에 표시됩니다"></textarea>
+    <p>
+      로그인 후 <strong>프로젝트에 저장</strong>을 누르면
+      <code>workers/tupic-youtube-api/.firebase_id_token</code> 에 바로 기록됩니다.
+      (채팅에 붙여 넣지 마세요.)
+    </p>
+    <script>
+      // Force localhost — Google/Firebase treat 127.0.0.1 as a different host.
+      if (location.hostname === '127.0.0.1') {
+        const warn = document.getElementById('hostWarn');
+        warn.hidden = false;
+        warn.textContent =
+          '현재 주소가 127.0.0.1 입니다. 자동으로 localhost로 이동합니다…';
+        location.replace(
+          'http://localhost:8790/firebase_token_helper' + location.search + location.hash,
+        );
+      }
+
+      firebase.initializeApp({
+        apiKey: 'AIzaSyDt3I0k0FtMWQ9Lgmw4PbUyngnkuX4z6T4',
+        authDomain: 'tupic-project.firebaseapp.com',
+        projectId: 'tupic-project',
+        appId: '1:396875776930:web:ba44ce6a523e4d2e3fa8fb',
+      });
+      const auth = firebase.auth();
+      const status = document.getElementById('status');
+      const tokenEl = document.getElementById('token');
+      const errorEl = document.getElementById('error');
+      const refreshBtn = document.getElementById('refresh');
+      const saveProjectBtn = document.getElementById('saveProject');
+      const downloadBtn = document.getElementById('download');
+      const logoutBtn = document.getElementById('logout');
+
+      function showError(err) {
+        errorEl.hidden = false;
+        errorEl.textContent =
+          (err && (err.code || '') + ' ' + (err.message || String(err))).trim();
+      }
+
+      async function showToken(user) {
+        const token = await user.getIdToken(true);
+        tokenEl.value = token;
+        status.textContent = '로그인됨: ' + (user.email || user.uid);
+        refreshBtn.disabled = false;
+        saveProjectBtn.disabled = false;
+        downloadBtn.disabled = false;
+        logoutBtn.disabled = false;
+        errorEl.hidden = true;
+      }
+
+      document.getElementById('login').onclick = async () => {
+        status.textContent = '로그인 팝업…';
+        errorEl.hidden = true;
+        try {
+          const provider = new firebase.auth.GoogleAuthProvider();
+          const result = await auth.signInWithPopup(provider);
+          await showToken(result.user);
+        } catch (err) {
+          status.textContent = '로그인 실패';
+          showError(err);
+        }
+      };
+      refreshBtn.onclick = async () => {
+        try {
+          if (auth.currentUser) await showToken(auth.currentUser);
+        } catch (err) {
+          showError(err);
+        }
+      };
+      saveProjectBtn.onclick = async () => {
+        try {
+          const res = await fetch('/save-token', {
+            method: 'POST',
+            headers: { 'content-type': 'text/plain' },
+            body: tokenEl.value.trim(),
+          });
+          const text = await res.text();
+          let data;
+          try {
+            data = JSON.parse(text);
+          } catch {
+            throw new Error(
+              '저장 서버 응답이 JSON이 아닙니다. http://localhost:8790/firebase_token_helper 를 새로고침한 뒤 다시 시도하세요.',
+            );
+          }
+          if (!res.ok || !data.ok) throw new Error(data.error || 'save failed');
+          status.textContent =
+            '프로젝트에 저장 완료. 채팅에 「토큰 저장함」이라고 알려 주세요.';
+        } catch (err) {
+          showError(err);
+        }
+      };
+      downloadBtn.onclick = () => {
+        const blob = new Blob([tokenEl.value.trim() + '\n'], {
+          type: 'text/plain',
+        });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '.firebase_id_token';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      };
+      logoutBtn.onclick = async () => {
+        await auth.signOut();
+        tokenEl.value = '';
+        status.textContent = '로그아웃됨';
+        refreshBtn.disabled = true;
+        saveProjectBtn.disabled = true;
+        downloadBtn.disabled = true;
+        logoutBtn.disabled = true;
+      };
+      auth.onAuthStateChanged(async (user) => {
+        if (user) {
+          try {
+            await showToken(user);
+          } catch (err) {
+            showError(err);
+          }
+        }
+      });
+    </script>
+  </body>
+</html>

@@ -42,6 +42,15 @@ server/node_modules/
 **/youtube_api_key*.txt
 **/api_key*.txt
 
+# Firebase Hosting local cache (deploy metadata only)
+.firebase/
+
+# Cloudflare Workers local secrets / runtime
+**/.dev.vars
+**/.firebase_id_token
+**/firebase_id_token.txt
+**/.wrangler/
+
 # STEP 5D-3: local developer Premium test UIDs (never commit real UIDs)
 tool/dev_premium.defines.json
 **/*dev_premium*.local.*

@@ -6,6 +6,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/content_enums.dart';
 import '../../../shared/models/play_order.dart';
 import '../../../shared/models/tupic_channel.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import '../../content/presentation/add_content_page.dart';
 import '../../content/presentation/content_controller.dart';
 import '../../content/presentation/content_manage_page.dart';
@@ -33,6 +34,8 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
   }
 
   Future<void> _openChannelSettings(TupicChannel channel) async {
+    if (!await ensureSignedIn(context)) return;
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ChannelManagePage(channelId: channel.id),
@@ -41,6 +44,8 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
   }
 
   Future<void> _openContentManage(TupicChannel channel) async {
+    if (!await ensureSignedIn(context)) return;
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ContentManagePage(channelId: channel.id),
@@ -51,6 +56,8 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
   }
 
   Future<void> _openAddContent(TupicChannel channel) async {
+    if (!await ensureSignedIn(context)) return;
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AddContentPage(channelId: channel.id),
@@ -58,6 +65,16 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
     );
     if (!mounted) return;
     await ContentScope.of(context).loadChannel(widget.channelId);
+  }
+
+  Future<void> _openShare(TupicChannel channel) async {
+    if (!await ensureSignedIn(context)) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ShareChannelPage(channel: channel),
+      ),
+    );
   }
 
   String _playOrderLabel(AppLocalizations l10n, PlayOrder order) {
@@ -71,6 +88,8 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
   }
 
   Future<void> _pickPlayOrder(TupicChannel channel) async {
+    if (!await ensureSignedIn(context)) return;
+    if (!mounted) return;
     final l10n = AppLocalizations.of(context);
     final selected = await showModalBottomSheet<PlayOrder>(
       context: context,
@@ -275,13 +294,7 @@ class _ChannelDetailPageState extends State<ChannelDetailPage> {
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 key: const Key('share_channel_button'),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ShareChannelPage(channel: channel!),
-                    ),
-                  );
-                },
+                onPressed: () => _openShare(channel!),
                 icon: const Icon(Icons.ios_share_rounded),
                 label: Text(l10n.shareChannelAction),
               ),

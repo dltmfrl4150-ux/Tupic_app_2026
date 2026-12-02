@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/share_models.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import '../../player/presentation/player_page.dart';
 import '../domain/shared_playback_queue.dart';
 
@@ -14,6 +15,9 @@ Future<void> startSharedChannelPlayback(
   String? startYoutubeVideoId,
   int? startIndex,
 }) async {
+  if (!await ensureSignedIn(context)) return;
+  if (!context.mounted) return;
+
   final l10n = AppLocalizations.of(context);
 
   if (!post.isPublished) {

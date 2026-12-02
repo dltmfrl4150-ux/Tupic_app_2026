@@ -9,6 +9,7 @@ import '../../../shared/repositories/playback_progress_repository.dart';
 import '../../../shared/models/channel_playback_progress.dart';
 import '../domain/playback_phase.dart';
 import '../domain/playback_session.dart';
+import '../domain/queue_drift_policy.dart';
 
 /// Owns one viewing session: pure [PlaybackSession] + YouTube IFrame controller.
 class PlayerSessionController extends ChangeNotifier {
@@ -53,6 +54,10 @@ class PlayerSessionController extends ChangeNotifier {
   double _lastKnownPosition = 0;
   Future<void> _persistChain = Future<void>.value();
   final Set<String> _failedVideoIds = {};
+
+  /// Official-API drift guard (metaData.videoId vs TUPICK queue).
+  final QueueDriftPolicy _drift = QueueDriftPolicy();
+  bool _driftRestoreInFlight = false;
 
   YoutubePlayerController? get player => _player;
   bool get needsUserPlay => _needsUserPlay;
@@ -119,6 +124,10 @@ class PlayerSessionController extends ChangeNotifier {
 
     if (_player == null) {
       if (autoPlay) _beginAutoplayIntent();
+      _drift.noteIntentionalLoad(video.youtubeVideoId);
+      if (safeStart > 0) {
+        _drift.notePosition(safeStart);
+      }
       // fromVideoId queues load/cue until the WebView Ready event.
       // Mount YoutubePlayer after this so Ready can flush the queue.
       _player = YoutubePlayerController.fromVideoId(
@@ -154,6 +163,64 @@ class PlayerSessionController extends ChangeNotifier {
     final position = state.position.inMilliseconds / 1000.0;
     if (position.isFinite && position >= 0) {
       _lastKnownPosition = position;
+      _drift.notePosition(position);
+    }
+  }
+
+  Set<String> get _allowedVideoIds =>
+      session.queue.map((v) => v.youtubeVideoId).toSet();
+
+  /// Uses official [YoutubePlayerValue.metaData.videoId] (updated on play via
+  /// getVideoData). Seek does not change videoId; related clicks do.
+  void _handleQueueDrift(YoutubePlayerValue value) {
+    if (_disposed || _player == null) return;
+    final observed = value.metaData.videoId;
+    if (observed.isEmpty) return;
+
+    final action = _drift.evaluate(
+      observedVideoId: observed,
+      allowedIds: _allowedVideoIds,
+    );
+    if (action == null) return;
+
+    switch (action) {
+      case QueueDriftAllowed(:final videoId):
+        if (session.currentVideo?.youtubeVideoId != videoId) {
+          session.syncToVideoId(videoId);
+          notifyListeners();
+        }
+      case QueueDriftRestore(:final videoId, :final startSeconds):
+        if (kDebugMode) {
+          debugPrint(
+            '[TUPICK drift] foreign=$observed → restore=$videoId '
+            '@${startSeconds.toStringAsFixed(1)}s',
+          );
+        }
+        unawaited(_restoreQueueVideo(videoId, startSeconds));
+    }
+  }
+
+  Future<void> _restoreQueueVideo(String videoId, double startSeconds) async {
+    if (_disposed || _player == null || _driftRestoreInFlight) return;
+    _driftRestoreInFlight = true;
+    try {
+      session.syncToVideoId(videoId);
+      notifyListeners();
+      final safeStart = startSeconds.isFinite && startSeconds > 0
+          ? startSeconds
+          : 0.0;
+      _lastKnownPosition = safeStart;
+      // Invalidate any overlapping intentional load, then wait for it to exit.
+      ++_loadToken;
+      var spins = 0;
+      while (_loadInFlight && spins < 40 && !_disposed) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        spins++;
+      }
+      if (_disposed) return;
+      await _loadCurrent(autoPlay: true, startSeconds: safeStart);
+    } finally {
+      _driftRestoreInFlight = false;
     }
   }
 
@@ -181,6 +248,10 @@ class PlayerSessionController extends ChangeNotifier {
       return;
     }
 
+    // Drift check before phase updates so a foreign related video does not
+    // drive queue-complete / ended handling.
+    _handleQueueDrift(value);
+
     switch (value.playerState) {
       case PlayerState.playing:
         _autoplayWatchdog?.cancel();
@@ -199,6 +270,12 @@ class PlayerSessionController extends ChangeNotifier {
         notifyListeners();
       case PlayerState.ended:
         _autoplayWatchdog?.cancel();
+        // Do not advance the TUPICK queue when a related/foreign video ended.
+        final endedId = value.metaData.videoId;
+        if (_drift.recoveryInFlight ||
+            (endedId.isNotEmpty && !_allowedVideoIds.contains(endedId))) {
+          break;
+        }
         _handleEnded();
       case PlayerState.cued:
       case PlayerState.unStarted:
@@ -246,6 +323,19 @@ class PlayerSessionController extends ChangeNotifier {
     } else {
       _overlayTimer?.cancel();
       unawaited(persistProgress(force: true, positionOverride: 0));
+      // Official stopVideo: leave ended state so the "More videos" end screen
+      // is less sticky when the TUPICK queue is finished. Device check required.
+      unawaited(_stopPlayerAfterQueueComplete());
+    }
+  }
+
+  Future<void> _stopPlayerAfterQueueComplete() async {
+    if (_disposed || _player == null) return;
+    if (session.phase != PlaybackPhase.queueComplete) return;
+    try {
+      await _player!.stopVideo();
+    } catch (_) {
+      // Best-effort; playback already ended.
     }
   }
 
@@ -297,6 +387,7 @@ class PlayerSessionController extends ChangeNotifier {
     final token = ++_loadToken;
     session.markLoading();
     session.errorMessage = null;
+    _drift.noteIntentionalLoad(video.youtubeVideoId);
     if (autoPlay) {
       _beginAutoplayIntent();
     } else {
@@ -322,6 +413,9 @@ class PlayerSessionController extends ChangeNotifier {
       }
       if (_disposed || token != _loadToken) return;
       _lastKnownPosition = safeStart ?? 0;
+      if (safeStart != null) {
+        _drift.notePosition(safeStart);
+      }
       _armAutoplayWatchdog();
     } catch (error) {
       if (_disposed || token != _loadToken) return;
@@ -329,6 +423,7 @@ class PlayerSessionController extends ChangeNotifier {
       notifyListeners();
     } finally {
       _loadInFlight = false;
+      _drift.noteIntentionalLoadFinished();
     }
   }
 

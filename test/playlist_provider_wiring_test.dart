@@ -11,8 +11,11 @@ import 'package:tupic/features/content/presentation/content_controller.dart';
 import 'package:tupic/features/home/data/mock_home_repository.dart';
 import 'package:tupic/shared/models/content_enums.dart';
 import 'package:tupic/shared/models/play_order.dart';
+import 'package:tupic/shared/models/entitlements_models.dart';
 import 'package:tupic/shared/models/playlist_fetch_models.dart';
 
+/// Module under test: ContentController + PlaylistVideoFetcher wiring.
+/// Existing: this file. Instruction: §10 tests + Idempotency-Key interface.
 class _FakeFetcher implements PlaylistVideoFetcher {
   _FakeFetcher(this.result, {this.validation});
 
@@ -20,15 +23,32 @@ class _FakeFetcher implements PlaylistVideoFetcher {
   final VideoValidationResult? validation;
   int calls = 0;
   int validateCalls = 0;
+  String? lastIdempotencyKey;
 
   @override
   Future<PlaylistFetchResult> fetchPlaylist({
     required String playlistId,
     required int maxVideos,
     bool forceRefresh = false,
+    String? idempotencyKey,
   }) async {
     calls += 1;
+    lastIdempotencyKey = idempotencyKey;
     return result;
+  }
+
+  @override
+  Future<EntitlementsSnapshot> fetchEntitlements() async {
+    return const EntitlementsSnapshot(
+      uid: 'test',
+      plan: 'FREE',
+      monthKey: '2026-04',
+      usageTimezone: 'Asia/Seoul',
+      playlistImportsPerMonth: 2,
+      maxVideosPerImport: 50,
+      playlistImportsUsed: 0,
+      playlistImportsRemaining: 2,
+    );
   }
 
   @override
@@ -64,7 +84,16 @@ class _FailingFetcher implements PlaylistVideoFetcher {
     required String playlistId,
     required int maxVideos,
     bool forceRefresh = false,
+    String? idempotencyKey,
   }) async {
+    throw const YoutubeApiException(
+      code: 'connection_failed',
+      message: 'server down',
+    );
+  }
+
+  @override
+  Future<EntitlementsSnapshot> fetchEntitlements() async {
     throw const YoutubeApiException(
       code: 'connection_failed',
       message: 'server down',

@@ -420,7 +420,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountGuestBody =>
-      'Sign in with Google to see your account details. You can keep using local channels without signing in.';
+      'Sign in with Google to view account details and use playback, channel create/manage, and sharing. Home and public channel browsing work without signing in.';
+
+  @override
+  String get signInRequiredTitle => 'Sign in required';
+
+  @override
+  String get signInRequiredBody =>
+      'Please sign in with Google to use this feature.';
 
   @override
   String get accountContinueWithGoogle => 'Continue with Google';
@@ -852,7 +859,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiNotConnectedBanner =>
-      'Playlist and creator videos are not fetched until YouTube API is connected.';
+      'Creator import needs the local YouTube proxy (dev only). On Hosting/release, use playlist or individual video URLs.';
+
+  @override
+  String get contentPlaylistCreatorUnavailable =>
+      'Playlist and creator import need the local YouTube proxy. Run npm start in the server folder (debug builds).';
+
+  @override
+  String get contentCreatorUnavailableOnHosting =>
+      'Creator (YouTuber) import is not available yet. Use a playlist URL or add individual videos.';
+
+  @override
+  String playlistImportUsageLabel(
+    String plan,
+    int used,
+    int limit,
+    int remaining,
+  ) {
+    return 'Plan $plan · Playlist imports this month: $used/$limit (remaining $remaining)';
+  }
+
+  @override
+  String get playlistImportUsageWarningTitle => 'Use one playlist import?';
+
+  @override
+  String get playlistImportUsageWarningBody =>
+      'Checking this playlist uses 1 of your monthly import allowances, even if you do not save any videos afterward.';
+
+  @override
+  String get playlistImportUsageWarningConfirm => 'Continue';
+
+  @override
+  String playlistImportTruncatedNotice(int count) {
+    return 'Showing up to $count videos from this playlist. This is not the full playlist.';
+  }
+
+  @override
+  String get playlistImportPlanLimitReached =>
+      'You have used all playlist imports for this month.';
+
+  @override
+  String get playlistImportServiceQuotaExceeded =>
+      'Daily service capacity is full. Please try again tomorrow.';
+
+  @override
+  String get playlistImportRateLimited =>
+      'Too many requests. Please wait a moment and try again.';
+
+  @override
+  String get playlistImportConflict =>
+      'This playlist is already being fetched. Please wait a moment and try again.';
+
+  @override
+  String get playlistImportNotAvailable =>
+      'This playlist cannot be imported (private, deleted, or unavailable).';
+
+  @override
+  String get playlistImportNetworkError =>
+      'Cannot reach the service. Check your connection and try again.';
+
+  @override
+  String get playlistImportServerError =>
+      'The service is temporarily unavailable. Please try again shortly.';
+
+  @override
+  String get playlistImportSignInRequired =>
+      'Sign in with Google to import playlists.';
+
+  @override
+  String get playlistImportChecking => 'Checking playlist…';
 
   @override
   String get importStatusReady => 'Ready';
@@ -908,7 +983,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get contentProxyConnectionFailed =>
-      'Unable to reach the video verification server. Please try again later.';
+      'Unable to reach the local YouTube proxy. Run npm start in the server folder and try again.';
 
   @override
   String get contentProxyQuotaExceeded =>

@@ -57,6 +57,13 @@ class GoogleAuthService {
 
   User? get currentUser => _auth.currentUser;
 
+  /// Firebase ID Token for Worker APIs. Not persisted; refresh when forced.
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    return user.getIdToken(forceRefresh);
+  }
+
   Future<GoogleSignInOutcome> signInWithGoogle() async {
     if (kIsWeb) {
       return _signInWithGoogleWeb();

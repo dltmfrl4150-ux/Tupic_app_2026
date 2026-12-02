@@ -1,10 +1,11 @@
+import '../../../shared/models/entitlements_models.dart';
 import '../../../shared/models/playlist_fetch_models.dart';
 import '../../../shared/repositories/content_repository.dart';
 import 'local_youtube_api_client.dart';
 import 'playlist_video_fetcher.dart';
 import 'stub_youtube_providers.dart';
 
-/// Playlist provider backed by the local Node proxy (STEP 4A).
+/// Playlist provider backed by local Node proxy (debug) or Cloudflare Worker (release).
 class HttpYoutubePlaylistProvider
     implements YoutubePlaylistProvider, PlaylistVideoFetcher {
   HttpYoutubePlaylistProvider({LocalYoutubeApiClient? client})
@@ -13,8 +14,12 @@ class HttpYoutubePlaylistProvider
   final LocalYoutubeApiClient _client;
 
   /// Factory used by app wiring so creation is never an implicit null path.
-  factory HttpYoutubePlaylistProvider.create() {
-    return HttpYoutubePlaylistProvider(client: LocalYoutubeApiClient());
+  factory HttpYoutubePlaylistProvider.create({
+    IdTokenProvider? idTokenProvider,
+  }) {
+    return HttpYoutubePlaylistProvider(
+      client: LocalYoutubeApiClient(idTokenProvider: idTokenProvider),
+    );
   }
 
   @override
@@ -23,7 +28,7 @@ class HttpYoutubePlaylistProvider
       await fetchPlaylist(playlistId: playlistId, maxVideos: 1);
       return const YoutubeProviderStatus(
         state: YoutubeProviderConnectionState.ready,
-        message: 'Connected via local proxy',
+        message: 'Connected via YouTube API backend',
       );
     } on YoutubeApiException catch (e) {
       return YoutubeProviderStatus(
@@ -38,12 +43,19 @@ class HttpYoutubePlaylistProvider
     required String playlistId,
     required int maxVideos,
     bool forceRefresh = false,
+    String? idempotencyKey,
   }) {
     return _client.fetchPlaylistVideos(
       playlistId: playlistId,
       maxVideos: maxVideos,
       forceRefresh: forceRefresh,
+      idempotencyKey: idempotencyKey,
     );
+  }
+
+  @override
+  Future<EntitlementsSnapshot> fetchEntitlements() {
+    return _client.fetchEntitlements();
   }
 
   @override

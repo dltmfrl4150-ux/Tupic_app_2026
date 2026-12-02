@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/tupic_colors.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/share_models.dart';
-import '../../account/presentation/account_page.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import 'channel_share_controller.dart';
 
 class MySharedChannelsPage extends StatefulWidget {
@@ -85,12 +85,9 @@ class _MySharedChannelsPageState extends State<MySharedChannelsPage> {
                     Text(l10n.shareNeedSignIn, textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const AccountPage(),
-                          ),
-                        );
+                      onPressed: () async {
+                        final ok = await ensureSignedIn(context);
+                        if (!context.mounted || !ok) return;
                       },
                       child: Text(l10n.accountContinueWithGoogle),
                     ),

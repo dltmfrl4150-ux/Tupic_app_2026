@@ -4,12 +4,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tupic/app/app.dart';
 import 'package:tupic/app/locale_controller.dart';
 import 'package:tupic/core/utils/locale_preference.dart';
+import 'package:tupic/features/auth/presentation/auth_controller.dart';
 import 'package:tupic/features/channels/data/local_channel_repository.dart';
 import 'package:tupic/features/channels/presentation/channels_controller.dart';
 import 'package:tupic/features/home/data/mock_home_repository.dart';
 import 'package:tupic/features/home/presentation/home_controller.dart';
 import 'package:tupic/shared/models/content_category.dart';
 import 'package:tupic/shared/models/home_feed.dart';
+
+AuthController _signedInAuth() {
+  final auth = AuthController(firebaseReady: false);
+  auth.debugEmulateSignedIn(uid: 'widget-test-uid', displayName: 'Tester');
+  return auth;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -75,6 +82,8 @@ void main() {
     await tester.pumpWidget(
       TupicApp(
         localeController: localeController,
+        firebaseReady: false,
+        authController: _signedInAuth(),
         homeRepository: MockHomeRepository(delay: Duration.zero),
         channelRepository: channelRepo,
       ),
@@ -106,6 +115,8 @@ void main() {
     await tester.pumpWidget(
       TupicApp(
         localeController: localeController,
+        firebaseReady: false,
+        authController: _signedInAuth(),
         homeRepository: MockHomeRepository(delay: Duration.zero),
         channelRepository: channelRepo,
       ),
@@ -259,6 +270,8 @@ void main() {
     await tester.pumpWidget(
       TupicApp(
         localeController: localeController,
+        firebaseReady: false,
+        authController: _signedInAuth(),
         homeRepository: MockHomeRepository(delay: Duration.zero),
         channelRepository: channelRepo,
       ),
@@ -314,6 +327,8 @@ void main() {
     await tester.pumpWidget(
       TupicApp(
         localeController: localeController,
+        firebaseReady: false,
+        authController: _signedInAuth(),
         homeRepository: MockHomeRepository(delay: Duration.zero),
         channelRepository: channelRepo,
       ),

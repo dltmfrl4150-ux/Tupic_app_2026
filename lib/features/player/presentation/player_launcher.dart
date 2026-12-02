@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/channel_video.dart';
 import '../../../shared/models/tupic_channel.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import '../../content/presentation/content_controller.dart';
 import '../domain/playback_resume.dart';
 import 'playback_progress_scope.dart';
@@ -15,6 +16,9 @@ Future<void> startChannelPlayback(
   int? startVideoIndex,
   String? startYoutubeVideoId,
 }) async {
+  if (!await ensureSignedIn(context)) return;
+  if (!context.mounted) return;
+
   final l10n = AppLocalizations.of(context);
   final content = ContentScope.of(context);
   final progressRepository = PlaybackProgressScope.maybeOf(context);

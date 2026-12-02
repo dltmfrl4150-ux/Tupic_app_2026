@@ -66,6 +66,12 @@ class AuthController extends ChangeNotifier {
   String? get photoUrl => _user?.photoURL;
   String? get uid => _user?.uid ?? _debugTestUid;
 
+  /// Fresh Firebase ID Token for Cloudflare Worker calls (not stored on disk).
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    if (!firebaseReady || _service == null) return null;
+    return _service!.getIdToken(forceRefresh: forceRefresh);
+  }
+
   /// Test helper: emulate signed-in UID without Firebase Auth.
   @visibleForTesting
   void debugEmulateSignedIn({

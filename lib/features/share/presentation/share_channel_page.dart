@@ -6,6 +6,7 @@ import '../../../shared/models/shared_channel_category.dart';
 import '../../../shared/models/tupic_channel.dart';
 import '../../account/presentation/account_page.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/google_sign_in_dialog.dart';
 import '../../content/presentation/content_controller.dart';
 import '../../profile/presentation/public_profile_controller.dart';
 import 'channel_share_controller.dart';
@@ -84,13 +85,8 @@ class _ShareChannelPageState extends State<ShareChannelPage> {
     final share = ChannelShareScope.of(context);
 
     if (!auth.isSignedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.shareNeedSignIn)),
-      );
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const AccountPage()),
-      );
-      return;
+      final signedIn = await ensureSignedIn(context);
+      if (!mounted || !signedIn) return;
     }
     if (!profile.hasNickname) {
       ScaffoldMessenger.of(context).showSnackBar(
